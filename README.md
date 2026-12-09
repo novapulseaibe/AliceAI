@@ -12,6 +12,7 @@ A pocket voice recorder for ESP32-S3. Tap, talk, and your idea is saved, transcr
 ![ESP32-S3](https://img.shields.io/badge/ESP32--S3-PlatformIO-c93a2b?style=flat-square)
 ![E-paper](https://img.shields.io/badge/display-e--paper%20200%C3%97200-1a1816?style=flat-square)
 ![Offline first](https://img.shields.io/badge/offline-first-5b5750?style=flat-square)
+![License: MIT](https://img.shields.io/badge/license-MIT-1a1816?style=flat-square)
 
 </div>
 
@@ -173,6 +174,10 @@ pio run -e device -t upload
 - In light sleep the USB port disappears: touch the screen before flashing.
 - Opening the serial port resets the board (DTR/RTS). Set `dtr=False` and `rts=False` before `open()`.
 - Standby current and battery life are not measured yet.
+
+## License
+
+Released under the [MIT License](LICENSE).
 
 ---
 

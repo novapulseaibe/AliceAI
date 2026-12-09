@@ -12,6 +12,7 @@ Un enregistreur vocal de poche pour ESP32-S3. Tu appuies, tu parles : ton idée 
 ![ESP32-S3](https://img.shields.io/badge/ESP32--S3-PlatformIO-c93a2b?style=flat-square)
 ![E-paper](https://img.shields.io/badge/%C3%A9cran-e--paper%20200%C3%97200-1a1816?style=flat-square)
 ![Hors ligne d'abord](https://img.shields.io/badge/hors%20ligne-d'abord-5b5750?style=flat-square)
+![Licence MIT](https://img.shields.io/badge/licence-MIT-1a1816?style=flat-square)
 
 </div>
 
@@ -173,6 +174,10 @@ pio run -e device -t upload
 - En veille légère, le port USB disparaît : touche l'écran avant de flasher.
 - Ouvrir le port série redémarre la carte (DTR/RTS). Mets `dtr=False` et `rts=False` avant `open()`.
 - Le courant en veille et l'autonomie ne sont pas encore mesurés.
+
+## Licence
+
+Publié sous [licence MIT](LICENSE).
 
 ---
 
