@@ -17,6 +17,7 @@ Config configLoad() {
     c.token = p.getString("tok", "").c_str();
     c.viewerPass = p.getString("vpw", "").c_str();
     c.tz = p.getString("tz", "").c_str();
+    c.openaiKey = p.getString("oai", "").c_str();
     p.end();
     return c;
 }
@@ -38,6 +39,7 @@ bool configSave(const Config& c) {
     p.putString("tok", c.token.c_str());
     p.putString("vpw", c.viewerPass.c_str());
     p.putString("tz", c.tz.c_str());
+    p.putString("oai", c.openaiKey.c_str());
     p.end();
     return true;
 }
@@ -45,5 +47,5 @@ bool configSave(const Config& c) {
 bool configComplete() {
     Config c = configLoad();
     Url u;
-    return !c.nets.empty() && !c.token.empty() && parseUrl(c.url, u);
+    return !c.nets.empty() && (!c.openaiKey.empty() || (!c.token.empty() && parseUrl(c.url, u)));
 }

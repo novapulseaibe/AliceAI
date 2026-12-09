@@ -28,10 +28,10 @@ Alice écoute et écrit en **français** pour l'instant. Le contrat avec le serv
 
 - **Sauvé sur la carte d'abord.** Chaque enregistrement est écrit sur la microSD avant que le réseau n'entre en jeu. Un envoi raté est retenté, jamais perdu, et un enregistrement coupé par une panne d'alimentation est récupéré au démarrage suivant (environ 1 s perdue au maximum).
 - **Un tap pour commencer, un tap pour finir.** WAV mono 16 kHz, jusqu'à 10 minutes par idée, écrit sur la carte au fil de la parole.
-- **Ton serveur, tes clés.** L'appareil ne contient qu'un jeton propre à lui, jamais de clé API. Utilise le workflow n8n fourni ou le petit service Python.
+- **Pas besoin de serveur.** Colle une clé OpenAI dans la page de configuration, l'appareil fait le reste. Ou utilise ton propre serveur (workflow n8n ou petit service Python) pour que l'appareil ne contienne jamais de clé API.
 - **Un viewer sur l'appareil.** Cherche tes idées (sans tenir compte des accents), réécoute l'audio, coche les tâches et lis un calendrier depuis n'importe quel navigateur de ton réseau local. Protégé par mot de passe, il s'arrête tout seul après 10 minutes.
 - **Un e-paper qui ne coûte rien à regarder.** L'écran garde son image sans courant. Rafraîchissement partiel en environ 0,3 s, complet en environ 2 s. Veille légère après 60 s d'inactivité, réveil au toucher ou avec le bouton BOOT.
-- **Configuration simple.** Au premier démarrage, l'appareil ouvre un Wi-Fi nommé `AliceAI-setup`. Une page captive te permet de saisir jusqu'à 5 réseaux, l'URL de ton serveur et un jeton d'appareil.
+- **Configuration simple.** Au premier démarrage, l'appareil ouvre un Wi-Fi nommé `AliceAI-setup`. Une page captive te permet de saisir jusqu'à 5 réseaux, ta clé OpenAI (ou l'URL de ton serveur et un jeton).
 - **Attentif à la batterie.** Le Wi-Fi est coupé sous 15 % de batterie pour protéger l'enregistrement.
 
 ## Comment ça marche
@@ -122,12 +122,21 @@ pio run -e device -t upload
 ### Premier démarrage
 
 1. **Rejoins le réseau de configuration.** L'écran affiche un Wi-Fi nommé `AliceAI-setup` et son mot de passe.
-2. **Remplis le formulaire.** La page de configuration s'ouvre toute seule. Saisis ton Wi-Fi, l'URL de ton serveur et un jeton d'appareil.
+2. **Remplis le formulaire.** La page de configuration s'ouvre toute seule. Saisis ton Wi-Fi et ta clé OpenAI. C'est tout (voir [Sans serveur](#sans-serveur)).
 3. **Tape sur REC.** Parle, rappuie : l'idée est sur la carte. Elle se synchronise dès qu'un réseau connu est à portée.
+
+## Sans serveur
+
+1. Crée une clé sur [platform.openai.com/api-keys](https://platform.openai.com/api-keys). Le compte doit avoir du crédit.
+2. Colle-la dans le champ **Clé OpenAI** de la page `AliceAI-setup`, avec ton Wi-Fi.
+
+L'appareil transcrit avec `gpt-4o-mini-transcribe` et structure la note avec `gpt-4o-mini`. Si l'écran affiche `HTTP 429`, le compte OpenAI n'a plus de crédit.
+
+> **Sécurité.** La clé est stockée sans chiffrement : quelqu'un qui a l'appareil en main peut l'extraire. Utilise une clé dédiée avec un budget limité, et révoque-la si tu perds l'appareil.
 
 ## Ton serveur, tes clés
 
-Seul ton serveur détient des clés API. Choisis le service Python ou le workflow n8n : les deux respectent le même contrat.
+Facultatif. Avec ton propre serveur, lui seul détient les clés API. Choisis le service Python ou le workflow n8n : les deux respectent le même contrat.
 
 **Service Python** (`server/transcribe_service.py`). Un seul fichier, pas besoin de n8n. Il transcrit avec OpenAI et structure avec Claude Haiku si une clé Anthropic est définie, sinon avec `gpt-4o-mini`.
 

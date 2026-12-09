@@ -4,6 +4,7 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include "core/http_util.h"
+#include "core/openai.h"
 #include "hal/config.h"
 #include "hal/pins.h"
 #include "ui/screens.h"
@@ -41,8 +42,15 @@ static String page(const Config& c, const char* error) {
         h += "<input name=p" + String(i) + " type=password autocomplete=new-password placeholder='Mot de passe" +
              String(i < (int)c.nets.size() ? " (vide = inchangé)" : "") + "'>";
     }
-    h += F("<h2>Serveur</h2><input name=url placeholder='https://…/webhook/aliceai' value=\"");
-    h += esc(c.url) + "\"><input name=tok type=password autocomplete=new-password placeholder='Jeton" + String(c.token.empty() ? "" : " (vide = inchangé)") + "'>";
+    h += F("<h2><label for=oai>Clé OpenAI</label></h2><input id=oai name=oai type=password autocomplete=new-password placeholder='sk-…");
+    if (!c.openaiKey.empty()) h += String(" Enregistrée : ") + maskApiKey(c.openaiKey).c_str() + " (vide = inchangée)";
+    h += "'>";
+    h += F("<small>C'est tout ce qu'il faut : aucun serveur à installer. La clé reste dans l'appareil, "
+           "utilise une clé dédiée avec un budget limité.</small>");
+    if (!c.openaiKey.empty()) h += F("<p><label><input type=checkbox name=oaidel style='width:auto'> Effacer la clé</label></p>");
+    h += c.openaiKey.empty() && !c.url.empty() ? F("<details open>") : F("<details>");
+    h += F("<summary>Ou utiliser mon propre serveur</summary><input name=url placeholder='https://…/webhook/aliceai' value=\"");
+    h += esc(c.url) + "\"><input name=tok type=password autocomplete=new-password placeholder='Jeton" + String(c.token.empty() ? "" : " (vide = inchangé)") + "'></details>";
     h += F("<h2>Viewer web</h2><input name=vpw type=password autocomplete=new-password placeholder='Mot de passe");
     h += String(c.viewerPass.empty() ? "" : " (vide = inchangé)") + "'>";
     h += "<h2>Fuseau</h2><input name=tz placeholder='CET-1CEST,M3.5.0,M10.5.0/3' value=\"";
@@ -88,10 +96,15 @@ bool portalRun() {
         c.viewerPass = val(web, "vpw");
         if (c.viewerPass.empty()) c.viewerPass = old.viewerPass;
         c.tz = val(web, "tz");
+        c.openaiKey = val(web, "oai");
+        if (web.hasArg("oaidel")) c.openaiKey = "";
+        else if (c.openaiKey.empty()) c.openaiKey = old.openaiKey;
         Url u;
         if (c.nets.empty()) error = "Ajoute au moins un réseau Wi-Fi.";
-        else if (!parseUrl(c.url, u)) error = "URL du serveur invalide (http:// ou https://).";
-        else if (c.token.empty()) error = "Le jeton est obligatoire.";
+        else if (!c.openaiKey.empty() && !isValidApiKey(c.openaiKey)) error = "Clé OpenAI invalide (elle commence par sk-).";
+        else if (c.openaiKey.empty() && c.url.empty()) error = "Colle ta clé OpenAI.";
+        else if (c.openaiKey.empty() && !parseUrl(c.url, u)) error = "URL du serveur invalide (http:// ou https://).";
+        else if (c.openaiKey.empty() && c.token.empty()) error = "Le jeton est obligatoire avec un serveur.";
         else if (!configSave(c)) error = "Échec d'écriture, réessaie.";
         else error = "";
         if (error.length()) { form(); return; }

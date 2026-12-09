@@ -1,10 +1,11 @@
 #pragma once
 
-enum class Screen { Home, Menu, Recording, Ideas, Connection, Settings, Error };
+enum class Screen { Home, Menu, Recording, Ideas, Idea, Connection, Settings, Error };
 
 enum class Event {
     None,
     TapRec, TapMenu, TapItem0, TapItem1, TapItem2, TapItem3,
+    TapPlay, TapMore,     // on one idea: listen to it, next page of its summary
     Back, SdError, RecordMaxReached, Timeout
 };
 

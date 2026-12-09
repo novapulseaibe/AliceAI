@@ -30,6 +30,7 @@ static std::string kTz = "CET-1CEST,M3.5.0,M10.5.0/3";  // default timezone, ove
 
 static Screen screen = Screen::Home;
 static std::vector<NoteMeta> notes;   // newest first
+static size_t ideaSel = 0, summaryPage = 0;   // the idea highlighted or open, and the page of its summary
 static uint32_t lastEventMs = 0;
 static bool wasDown = false;
 static uint32_t lastActivityMs = 0, wokeAtMs = 0;
@@ -53,12 +54,22 @@ static HomeData homeData() {
     return d;
 }
 
+// The side buttons are latched by interrupt on the idea screens only (never while asleep: BOOT wakes the board).
+static void listenButtons(bool on) {
+    static bool listening = false;
+    if (on == listening) return;
+    listening = on;
+    if (on) buttonStart(); else buttonStop();
+}
+
 static void show(Screen s) {
     screen = s;
+    listenButtons(s == Screen::Ideas || s == Screen::Idea);
     switch (s) {
         case Screen::Home: drawHome(homeData()); break;
         case Screen::Menu: drawMenu(); break;
-        case Screen::Ideas: drawIdeas(notes); break;
+        case Screen::Ideas: drawIdeas(notes, ideaSel); break;
+        case Screen::Idea: drawIdea(notes[ideaSel], ideaSel, notes.size(), summaryPage, false); break;
         case Screen::Connection: drawNotice("Connexion", "Bientôt disponible.", "(viewer web, tâche 11)"); break;
         case Screen::Settings: drawNotice("Réglages", "Bientôt disponible.", "(portail, tâche 10)"); break;
         case Screen::Error: drawNotice("Erreur", "Carte SD absente", "ou pleine."); break;
@@ -95,7 +106,11 @@ static SyncProblem syncNow(std::string& detail) {
             syncAllPending(&first);
             problem = problemFromSync(first);
             Url u;
-            if (problem == SyncProblem::ServerUnreachable && parseUrl(configLoad().url, u)) detail = serverLabel(u.host, u.port, u.https);
+            Config cfg = configLoad();
+            bool direct = !cfg.openaiKey.empty();
+            if (problem == SyncProblem::ServerUnreachable && direct) detail = "api.openai.com";
+            else if (problem == SyncProblem::ServerUnreachable && parseUrl(cfg.url, u)) detail = serverLabel(u.host, u.port, u.https);
+            if (problem == SyncProblem::AuthFailed && direct) detail = "openai";
             if (problem == SyncProblem::ServerError) detail = httpStatusDetail(syncLastHttpStatus());
         }
     } else if (pending) {
@@ -194,12 +209,31 @@ static void stopRecording() {
 static const uint32_t kSleepHoldMs = 2000;
 static uint32_t bothSince = 0;
 static void sleepByButtons() {
+    listenButtons(false);
     drawSplash(true);                 // the panel keeps the picture with no power
     sleepUntilBothButtons();
     wasDown = false;
     refreshNotes();
     show(Screen::Home);
     lastActivityMs = millis();
+}
+
+// Any new touch or side button stops the playback.
+static bool stopPlayback() {
+    bool up = buttonPressed(Button::Boot), down = buttonPressed(Button::Power);
+    return touchAbort() || up || down;
+}
+
+static void playIdea() {
+    drawIdea(notes[ideaSel], ideaSel, notes.size(), summaryPage, true);
+    sawRelease = false;
+    bool ok = recPlay(notes[ideaSel].id, stopPlayback);
+    wasDown = true;                     // the touch that stopped it does nothing else
+    lastActivityMs = millis();
+    if (ok) { show(Screen::Idea); return; }
+    listenButtons(false);
+    screen = Screen::Error;
+    drawNotice("Erreur", "Lecture impossible", recLastError());
 }
 
 static void handle(Event ev) {
@@ -209,13 +243,21 @@ static void handle(Event ev) {
         show(Screen::Error);
         return;
     }
+    if (ev == Event::TapPlay && screen == Screen::Idea) { playIdea(); return; }
+    if (ev == Event::TapMore && screen == Screen::Idea) { summaryPage++; show(Screen::Idea); return; }
     Screen next = nextScreen(screen, ev);
+    if (screen == Screen::Ideas && next == Screen::Idea) {
+        size_t i = ideaSel - ideaSel % kIdeasPerPage + ((int)ev - (int)Event::TapItem0);
+        if (i >= notes.size()) return;   // tap on an empty row
+        ideaSel = i;
+        summaryPage = 0;
+    }
     if (screen == Screen::Recording && next == Screen::Home) { stopRecording(); return; }
     if (next == Screen::Recording && screen != Screen::Recording) { startRecording(); return; }
     if (screen == Screen::Connection && next == Screen::Home) { closeViewer(); show(Screen::Home); return; }
     if (next == Screen::Connection) { openViewer(); return; }
     if (next == Screen::Settings) { runPortal(); show(Screen::Home); return; }
-    if (next == Screen::Ideas) refreshNotes();
+    if (next == Screen::Ideas && screen == Screen::Menu) { refreshNotes(); ideaSel = 0; }
     if (next != screen) show(next);
 }
 
@@ -265,6 +307,17 @@ void loop() {
     if (ev != Event::None) lastActivityMs = millis();
     handle(ev);
 
+    // Upper side button: previous idea. Lower: next one. Both at once is the sleep gesture, not a move.
+    if ((screen == Screen::Ideas || screen == Screen::Idea) && !notes.empty()) {
+        bool up = buttonPressed(Button::Boot), down = buttonPressed(Button::Power);
+        if (up != down) {
+            ideaSel = (ideaSel + (up ? notes.size() - 1 : 1)) % notes.size();
+            summaryPage = 0;
+            lastActivityMs = millis();
+            show(screen);
+        }
+    }
+
     bool quiet = screen != Screen::Recording && screen != Screen::Connection;
     if (quiet && buttonDown(Button::Boot) && buttonDown(Button::Power)) {
         if (!bothSince) bothSince = millis();
@@ -274,6 +327,7 @@ void loop() {
     }
     if (quiet && millis() - lastActivityMs > idleTimeoutMs()) {
         drawSplash(true);                      // Alice while asleep: the panel keeps the picture with no power
+        listenButtons(false);
         sleepUntilWake();
         wasDown = true;                        // the touch that woke the board only wakes it: Home is not on screen yet
         show(Screen::Home);

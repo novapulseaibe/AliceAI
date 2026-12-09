@@ -18,7 +18,10 @@ void drawSplash(bool full = false);                                // boot / sle
 void drawHome(const HomeData& d);
 void drawMenu();
 void drawRecording();                                              // drawn once; the panel stays still while recording
-void drawIdeas(const std::vector<NoteMeta>& newestFirst);          // first 5 notes
+void drawIdeas(const std::vector<NoteMeta>& newestFirst, size_t selected);   // the 4 notes around `selected`
+// One note: title, summary (`summaryPage` wraps around when it is long), and the listen button.
+void drawIdea(const NoteMeta& n, size_t index, size_t total, size_t summaryPage, bool playing);
+constexpr size_t kIdeasPerPage = 4;
 void drawNotice(const char* title, const char* line1, const char* line2);   // placeholder + error screens
 
 // Which Event a tap at (x,y) means on screen `s` (Event::None when it hits nothing).

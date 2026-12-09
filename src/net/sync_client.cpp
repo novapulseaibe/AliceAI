@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <sys/stat.h>
 #include "core/http_util.h"
+#include "core/openai.h"
 #include "hal/config.h"
 #include "hal/fsutil.h"
 #include "hal/notes_store.h"
@@ -39,9 +40,10 @@ static bool sendAll(NetworkClient& c, const uint8_t* p, size_t n) {
     return true;
 }
 
+// Sends `head`, then `fileBytes` of the file (none when 0), then `tail`.
 // Returns the HTTP status (>0) with `body` set, 0 on any transport problem, -1 when the user aborted.
-static int post(const Config& cfg, const Url& u, const std::string& wavPath, size_t wavBytes, const NoteMeta& m,
-                std::string& body) {
+static int post(const Url& u, const std::string& bearer, const std::string& contentType, const std::string& head,
+                const std::string& filePath, size_t fileBytes, const std::string& tail, std::string& body) {
     NetworkClientSecure tls;
     NetworkClient plain;
     NetworkClient* c = &plain;
@@ -49,30 +51,33 @@ static int post(const Config& cfg, const Url& u, const std::string& wavPath, siz
     c->setTimeout(15);
     if (!c->connect(u.host.c_str(), u.port, kConnectMs)) return 0;
 
-    Multipart mp = buildMultipart("----AliceAI" + m.id, m.id, isoUtc(m.recordedAt), m.id + ".wav");
     std::string hdr = "POST " + u.path + " HTTP/1.1\r\nHost: " + u.host +
                       (u.port == (u.https ? 443 : 80) ? "" : ":" + std::to_string(u.port)) +
-                      "\r\nAuthorization: Bearer " + cfg.token + "\r\nContent-Type: " + mp.contentType +
-                      "\r\nContent-Length: " + std::to_string(mp.total(wavBytes)) + "\r\nConnection: close\r\n\r\n";
+                      "\r\nAuthorization: Bearer " + bearer + "\r\nContent-Type: " + contentType +
+                      "\r\nContent-Length: " + std::to_string(head.size() + fileBytes + tail.size()) +
+                      "\r\nConnection: close\r\n\r\n";
     if (!sendAll(*c, (const uint8_t*)hdr.data(), hdr.size()) ||
-        !sendAll(*c, (const uint8_t*)mp.head.data(), mp.head.size())) return 0;
+        !sendAll(*c, (const uint8_t*)head.data(), head.size())) return 0;
 
-    FILE* f = fopen(wavPath.c_str(), "rb");
-    if (!f) return 0;
-    uint8_t* buf = (uint8_t*)malloc(8192);
-    if (!buf) { fclose(f); return 0; }
-    bool ok = true;
-    size_t left = wavBytes;
-    while (left && ok) {
-        if (aborted()) { free(buf); fclose(f); c->stop(); return -1; }
-        size_t n = fread(buf, 1, std::min(left, (size_t)8192), f);
-        if (n == 0) { ok = false; break; }  // file shorter than its size: do not send a corrupt body
-        ok = sendAll(*c, buf, n);
-        left -= n;
+    if (fileBytes) {
+        FILE* f = fopen(filePath.c_str(), "rb");
+        if (!f) return 0;
+        uint8_t* buf = (uint8_t*)malloc(8192);
+        if (!buf) { fclose(f); return 0; }
+        bool ok = true;
+        size_t left = fileBytes;
+        while (left && ok) {
+            if (aborted()) { free(buf); fclose(f); c->stop(); return -1; }
+            size_t n = fread(buf, 1, std::min(left, (size_t)8192), f);
+            if (n == 0) { ok = false; break; }  // file shorter than its size: do not send a corrupt body
+            ok = sendAll(*c, buf, n);
+            left -= n;
+        }
+        free(buf);
+        fclose(f);
+        if (!ok) return 0;
     }
-    free(buf);
-    fclose(f);
-    if (!ok || !sendAll(*c, (const uint8_t*)mp.tail.data(), mp.tail.size())) return 0;
+    if (!sendAll(*c, (const uint8_t*)tail.data(), tail.size())) return 0;
 
     std::string raw;
     uint32_t t0 = millis();
@@ -91,6 +96,30 @@ static int post(const Config& cfg, const Url& u, const std::string& wavPath, siz
     return r.status;
 }
 
+// Serverless mode: transcription then summary, both on api.openai.com. On 200, `body` is what a server
+// would have answered. A failed summary does not fail the note (same rule as the Python service).
+static int askOpenAi(const std::string& key, const std::string& wavPath, size_t wavBytes, const NoteMeta& m,
+                     std::string& body) {
+    Url u;
+    u.host = "api.openai.com";
+    u.path = "/v1/audio/transcriptions";
+    Multipart mp = buildTranscriptionMultipart("----AliceAI" + m.id);
+    std::string reply;
+    int status = post(u, key, mp.contentType, mp.head, wavPath, wavBytes, mp.tail, reply);
+    if (status != 200) return status;
+    std::string text, chat;
+    if (!parseTranscription(reply, text)) return 200;   // empty body: reported as an unusable reply
+    if (!text.empty()) {
+        u.path = "/v1/chat/completions";
+        time_t at = m.recordedAt >= 1700000000 ? m.recordedAt : time(nullptr);
+        int s = post(u, key, "application/json", buildStructureRequest(text, calendarHint(at)), "", 0, "", chat);
+        if (s < 0) return -1;
+        if (s != 200) chat.clear();
+    }
+    body = openAiNoteJson(m.id, text, chat);
+    return 200;
+}
+
 SyncKind syncOne(NoteMeta& m) {
     lastHttpStatus = 0;
     auto fail = [&](SyncKind k) {
@@ -99,14 +128,21 @@ SyncKind syncOne(NoteMeta& m) {
         return k;
     };
     Config cfg = configLoad();
+    bool direct = !cfg.openaiKey.empty();
     Url u;
-    if (!parseUrl(cfg.url, u) || cfg.token.empty()) return fail(SyncKind::NetworkError);
+    if (!direct && (!parseUrl(cfg.url, u) || cfg.token.empty())) return fail(SyncKind::NetworkError);
     std::string wav = noteFile(m.id, "wav");
     struct stat st;
     if (stat(wav.c_str(), &st) != 0 || st.st_size <= 44) return fail(SyncKind::LocalError);   // nothing to send: skip this note, not the queue
 
     std::string body;
-    int status = post(cfg, u, wav, (size_t)st.st_size, m, body);
+    int status;
+    if (direct) {
+        status = askOpenAi(cfg.openaiKey, wav, (size_t)st.st_size, m, body);
+    } else {
+        Multipart mp = buildMultipart("----AliceAI" + m.id, m.id, isoUtc(m.recordedAt), m.id + ".wav");
+        status = post(u, cfg.token, mp.contentType, mp.head, wav, (size_t)st.st_size, mp.tail, body);
+    }
     lastHttpStatus = status > 0 ? status : 0;
     if (status < 0) return SyncKind::Aborted;   // not a failure: no attempt counted
     if (status == 0) return fail(SyncKind::NetworkError);

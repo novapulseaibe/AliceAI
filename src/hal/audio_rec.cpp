@@ -28,10 +28,12 @@ extern "C" {
 static const uint32_t kBytesPerSec = 16000 * 2;             // mono 16-bit
 static const uint32_t kMaxBytes = kBytesPerSec * 600;      // 10 minutes
 static const float kMicGainDb = 30.0f;                      // starting point, tune on the real microphone
+static const int kSpeakerVolume = 85;                       // 0..100, tune on the real speaker
 static const size_t kRingBytes = 128 * 1024;                // 4 s of audio
 static const int kFrames = 512;
 
 static esp_codec_dev_handle_t record = nullptr;
+static esp_codec_dev_handle_t playback = nullptr;
 static StreamBufferHandle_t ring = nullptr;
 static StaticStreamBuffer_t ringCtl;
 static volatile bool capturing = false;
@@ -82,6 +84,7 @@ static bool initOnce() {
     record = get_record_handle();
     if (!record) return fail("micro absent");
     esp_codec_dev_set_in_gain(record, kMicGainDb);
+    playback = get_playback_handle();
 
     uint8_t* mem = (uint8_t*)heap_caps_malloc(kRingBytes + 1, MALLOC_CAP_SPIRAM);
     if (!mem) return fail("PSRAM tampon");
@@ -186,6 +189,33 @@ bool recStop(NoteMeta& out) {
     ok = noteWriteMeta(cur) && ok;
     out = cur;
     return ok;
+}
+
+bool recPlay(const std::string& id, bool (*stop)()) {
+    if (capturing) return fail("micro en cours");
+    errBuf[0] = 0;
+    if (!sdMount()) return fail("SD montage");
+    if (!initOnce()) return false;
+    if (!playback) return fail("haut-parleur absent");
+    FILE* f = fopen(noteFile(id, "wav").c_str(), "rb");
+    if (!f) return fail("audio introuvable");
+    esp_codec_dev_sample_info_t fs = {};
+    fs.sample_rate = 16000;
+    fs.channel = 2;
+    fs.bits_per_sample = 16;
+    int rc = fseek(f, 44, SEEK_SET) == 0 ? esp_codec_dev_open(playback, &fs) : -1;
+    if (rc != ESP_CODEC_DEV_OK) { fclose(f); return fail("codec open", rc); }
+    esp_codec_dev_set_out_vol(playback, kSpeakerVolume);
+    static int16_t mono[kFrames], stereo[kFrames * 2];
+    size_t n;
+    bool ok = true;
+    while (ok && !stop() && (n = fread(mono, sizeof mono[0], kFrames, f)) > 0) {
+        for (size_t i = 0; i < n; i++) stereo[2 * i] = stereo[2 * i + 1] = mono[i];
+        ok = esp_codec_dev_write(playback, stereo, n * 2 * sizeof mono[0]) == ESP_CODEC_DEV_OK;
+    }
+    esp_codec_dev_close(playback);
+    fclose(f);
+    return ok ? true : fail("lecture");
 }
 
 // ---- crash recovery -------------------------------------------------------------------------

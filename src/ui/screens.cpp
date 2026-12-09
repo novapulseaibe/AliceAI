@@ -1,6 +1,7 @@
 #include "ui/screens.h"
 #include <algorithm>
 #include <U8g2_for_Adafruit_GFX.h>
+#include "core/wrap.h"
 #include "hal/display.h"
 #include "ui/splash.h"
 
@@ -12,9 +13,11 @@ static const int REC_X = 40, REC_Y = 132, REC_W = 120, REC_H = 58;
 static const int MENU_X = 156, HEADER_H = 34;
 static const int ITEM_Y0 = 40, ITEM_H = 38;
 
-static const uint8_t* F_BOLD12 = u8g2_font_helvB12_tf;
-static const uint8_t* F_BOLD14 = u8g2_font_helvB14_tf;
-static const uint8_t* F_REG10 = u8g2_font_helvR10_tf;
+static const uint8_t* F_BIG = u8g2_font_helvB18_tf;
+static const uint8_t* F_BOLD = u8g2_font_helvB14_tf;
+static const uint8_t* F_TEXT = u8g2_font_helvR14_tf;   // note titles and summaries
+static const uint8_t* F_REG = u8g2_font_helvR12_tf;
+static const int PLAY_Y = 162, PLAY_H = 34;
 
 void screensInit() {
     u8.begin(epd);
@@ -76,7 +79,7 @@ static void batteryIcon(int x, int y, int pct) {
 }
 
 static void header(const char* title) {
-    text(6, 24, title, F_BOLD12);
+    text(6, 24, title, F_BOLD);
     epd.drawFastHLine(0, HEADER_H, EPD_W, GxEPD_BLACK);
 }
 
@@ -93,11 +96,11 @@ void drawTagPicker(const TagPicker& p) {
 
     page([&] {
         header("Tags");
-        textRight(194, 24, std::to_string(p.cursor() + 1) + "/" + std::to_string(p.rows()), F_REG10);
+        textRight(194, 24, std::to_string(p.cursor() + 1) + "/" + std::to_string(p.rows()), F_REG);
         for (size_t k = 0; k < shown; k++) {
             size_t i = top + k;
-            std::string label = fit(p.label(i), MAXW - 28, F_BOLD12);
-            u8.setFont(F_BOLD12);
+            std::string label = fit(p.label(i), MAXW - 28, F_BOLD);
+            u8.setFont(F_BOLD);
             int w = std::max(MINW, u8.getUTF8Width(label.c_str()) + 28);
             int x = (EPD_W - w) / 2, y = y0 + (int)k * PITCH;
             bool on = i == p.cursor(), chk = p.checked(i);
@@ -105,14 +108,14 @@ void drawTagPicker(const TagPicker& p) {
             else epd.drawRoundRect(x, y, w, PH, PH / 2, GxEPD_BLACK);
             if (on) epd.drawRoundRect(x - 4, y - 4, w + 8, PH + 8, PH / 2 + 4, GxEPD_BLACK);
             u8.setForegroundColor(chk ? GxEPD_WHITE : GxEPD_BLACK);
-            textCenter(100, y + 21, label, F_BOLD12);
+            textCenter(100, y + 21, label, F_BOLD);
         }
         const int vw = 110, vx = (EPD_W - vw) / 2, vy = 164, vh = 28;
         bool on = p.onValidateRow();
         if (on) epd.fillRoundRect(vx, vy, vw, vh, vh / 2, GxEPD_BLACK);
         else epd.drawRoundRect(vx, vy, vw, vh, vh / 2, GxEPD_BLACK);
         u8.setForegroundColor(on ? GxEPD_WHITE : GxEPD_BLACK);
-        textCenter(100, vy + 20, "Valider", F_BOLD12);
+        textCenter(100, vy + 20, "Valider", F_BOLD);
     });
 }
 
@@ -122,22 +125,22 @@ void drawSplash(bool full) {
 
 void drawHome(const HomeData& d) {
     page([&] {
-        text(6, 24, "ALICE", F_BOLD12);
-        text(62, 24, d.date, F_REG10);
-        batteryIcon(118, 11, d.battery);
+        text(6, 24, "ALICE", F_BOLD);
+        text(68, 24, d.date, F_REG);
+        batteryIcon(128, 11, d.battery);
         menuIcon();
         epd.drawFastHLine(0, HEADER_H, EPD_W, GxEPD_BLACK);
 
-        text(6, 62, "AUJOURD'HUI", F_BOLD14);
-        text(6, 92, "IDÉES", F_REG10);
-        textRight(194, 92, std::to_string(d.ideas), F_BOLD14);
-        text(6, 114, "EN ATTENTE", F_REG10);
-        textRight(194, 114, std::to_string(d.pending), F_BOLD14);
+        text(6, 62, "AUJOURD'HUI", F_BIG);
+        text(6, 92, "IDÉES", F_REG);
+        textRight(194, 92, std::to_string(d.ideas), F_BIG);
+        text(6, 114, "EN ATTENTE", F_REG);
+        textRight(194, 114, std::to_string(d.pending), F_BIG);
 
         epd.fillRoundRect(REC_X, REC_Y, REC_W, REC_H, 10, GxEPD_BLACK);
         epd.fillCircle(REC_X + 28, REC_Y + REC_H / 2, 9, GxEPD_WHITE);
         u8.setForegroundColor(GxEPD_WHITE);
-        text(REC_X + 50, REC_Y + 36, "REC", F_BOLD14);
+        text(REC_X + 50, REC_Y + 36, "REC", F_BIG);
     });
 }
 
@@ -147,7 +150,7 @@ void drawMenu() {
         header("Menu");
         for (int i = 0; i < 4; i++) {
             int y = ITEM_Y0 + i * ITEM_H;
-            text(14, y + 25, items[i], F_BOLD12);
+            text(14, y + 25, items[i], F_BOLD);
             epd.drawFastHLine(8, y + ITEM_H - 2, EPD_W - 16, GxEPD_BLACK);
         }
     });
@@ -156,35 +159,81 @@ void drawMenu() {
 void drawRecording() {
     page([&] {
         epd.fillCircle(100, 66, 22, GxEPD_BLACK);
-        textCenter(100, 124, "ENREGISTREMENT", F_BOLD12);
-        textCenter(100, 150, "Touche pour arrêter", F_REG10);
+        textCenter(100, 124, "ENREGISTREMENT", F_BOLD);
+        textCenter(100, 150, "Touche pour arrêter", F_REG);
     });
 }
 
-void drawIdeas(const std::vector<NoteMeta>& notes) {
+// The fonts stop at Latin-1: swap the few characters the model likes that would otherwise vanish.
+static std::string printable(std::string s) {
+    static const char* swaps[][2] = {{"\u2019", "'"}, {"\u0153", "oe"}, {"\u2026", "..."}, {"\u2013", "-"}, {"\u2014", "-"}};
+    for (auto& w : swaps) {
+        size_t at;
+        while ((at = s.find(w[0])) != std::string::npos) s.replace(at, std::string(w[0]).size(), w[1]);
+    }
+    return s;
+}
+
+static std::string titleOf(const NoteMeta& n) { return n.title.empty() ? "Idée en attente" : printable(n.title); }
+
+void drawIdeas(const std::vector<NoteMeta>& notes, size_t selected) {
     page([&] {
         header("Idées");
         if (notes.empty()) {
-            text(10, 80, "Aucune idée pour", F_REG10);
-            text(10, 98, "le moment.", F_REG10);
+            text(10, 80, "Aucune idée pour", F_TEXT);
+            text(10, 102, "le moment.", F_TEXT);
             return;
         }
-        for (size_t i = 0; i < notes.size() && i < 5; i++) {
-            const NoteMeta& n = notes[i];
-            std::string t = n.title.empty() ? "Idée en attente" : n.title;
-            int y = ITEM_Y0 + (int)i * 32;
-            text(10, y + 20, fit(t, n.status == Status::Pending ? 150 : 180, F_REG10), F_REG10);
-            if (n.status == Status::Pending) textRight(194, y + 20, "...", F_BOLD12);
-            epd.drawFastHLine(8, y + 28, EPD_W - 16, GxEPD_BLACK);
+        textRight(194, 24, std::to_string(selected + 1) + "/" + std::to_string(notes.size()), F_REG);
+        size_t top = selected - selected % kIdeasPerPage;
+        for (size_t k = 0; k < kIdeasPerPage && top + k < notes.size(); k++) {
+            const NoteMeta& n = notes[top + k];
+            int y = ITEM_Y0 + (int)k * ITEM_H;
+            bool on = top + k == selected;
+            if (on) epd.fillRoundRect(2, y, EPD_W - 4, ITEM_H - 3, 6, GxEPD_BLACK);
+            u8.setForegroundColor(on ? GxEPD_WHITE : GxEPD_BLACK);
+            text(10, y + 24, fit(titleOf(n), 180, F_TEXT), F_TEXT);
+            u8.setForegroundColor(GxEPD_BLACK);
         }
+    });
+}
+
+void drawIdea(const NoteMeta& n, size_t index, size_t total, size_t summaryPage, bool playing) {
+    auto wrapIn = [](const std::string& s, const uint8_t* font) {
+        u8.setFont(font);
+        return wrapText(s, [](const std::string& l) { return u8.getUTF8Width(l.c_str()) <= EPD_W - 16; });
+    };
+    std::vector<std::string> title = wrapIn(titleOf(n), F_BOLD);
+    if (title.size() > 2) {
+        title.resize(2);
+        title[1] = fit(title[1], EPD_W - 32, F_BOLD) + "..";
+    }
+    std::string summary = n.status == Status::Pending ? "Pas encore transcrite." : printable(n.summary);
+    if (summary.empty()) summary = "Pas de résumé.";
+    std::vector<std::string> body = wrapIn(summary, F_TEXT);
+
+    const int LINE = 19, bodyY = 60 + (int)title.size() * 20;
+    const size_t perPage = (158 - bodyY) / LINE + 1;
+    const size_t pages = std::max<size_t>(1, (body.size() + perPage - 1) / perPage);
+    const size_t shown = summaryPage % pages;
+
+    page([&] {
+        header(("< " + std::to_string(index + 1) + "/" + std::to_string(total)).c_str());
+        if (pages > 1) textRight(194, 24, "suite " + std::to_string(shown + 1) + "/" + std::to_string(pages), F_REG);
+        for (size_t i = 0; i < title.size(); i++) text(8, 56 + (int)i * 20, title[i], F_BOLD);
+        for (size_t i = 0; i < perPage && shown * perPage + i < body.size(); i++)
+            text(8, bodyY + (int)i * LINE, body[shown * perPage + i], F_TEXT);
+        epd.fillRoundRect(30, PLAY_Y, 140, PLAY_H, 10, GxEPD_BLACK);
+        u8.setForegroundColor(GxEPD_WHITE);
+        textCenter(100, PLAY_Y + 24, playing ? "Stop" : "Écouter", F_BOLD);
     });
 }
 
 // Biggest of bold 14 / bold 12 / regular 10 in which `s` fits the panel width.
 static const uint8_t* noticeFont(const char* s) {
-    const uint8_t* fonts[3] = {F_BOLD14, F_BOLD12, F_REG10};
+    const uint8_t* fonts[3] = {F_BIG, F_BOLD, F_REG};
     for (const uint8_t* f : fonts) { u8.setFont(f); if (u8.getUTF8Width(s) <= EPD_W - 16) return f; }
-    return F_REG10;
+    return F_REG;
 }
 
 void drawNotice(const char* title, const char* line1, const char* line2) {
@@ -192,7 +241,7 @@ void drawNotice(const char* title, const char* line1, const char* line2) {
         header(title);
         text(8, 80, line1, noticeFont(line1));
         text(8, 112, line2, noticeFont(line2));
-        text(8, 186, "Touche pour revenir", F_REG10);
+        text(8, 186, "Touche pour revenir", F_REG);
     });
 }
 
@@ -218,7 +267,15 @@ Event hitTest(Screen s, int16_t x, int16_t y) {
             return Event::Back;
         case Screen::Connection:
             return Event::Back;  // any tap stops the viewer
-        case Screen::Ideas:
+        case Screen::Ideas: {
+            if (y < HEADER_H) return Event::Back;
+            int i = (y - ITEM_Y0) / ITEM_H;
+            if (y >= ITEM_Y0 && i < (int)kIdeasPerPage) return (Event)((int)Event::TapItem0 + i);
+            break;
+        }
+        case Screen::Idea:
+            if (y < HEADER_H + 4) return Event::Back;
+            return y >= PLAY_Y - 8 ? Event::TapPlay : Event::TapMore;
         case Screen::Settings:
             if (y < HEADER_H + 10) return Event::Back;
             break;

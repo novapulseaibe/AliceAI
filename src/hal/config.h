@@ -10,9 +10,10 @@ struct Config {
     std::string token;              // per-device bearer token for the webhook
     std::string viewerPass;         // HTTP Basic password for the local viewer
     std::string tz;                 // POSIX TZ string, empty = firmware default
+    std::string openaiKey;          // set = no server: the device calls OpenAI itself (url/token unused)
 };
 constexpr int kMaxNets = 5;
 
 Config configLoad();
 bool configSave(const Config& c);
-bool configComplete();              // >= 1 network, a valid http(s) URL and a token
+bool configComplete();              // >= 1 network, and an OpenAI key or a valid server URL + token

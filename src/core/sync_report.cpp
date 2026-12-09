@@ -38,12 +38,12 @@ void describeProblem(SyncProblem p, const std::string& detail, std::string& l1, 
     switch (p) {
         case SyncProblem::None: l1.clear(); l2.clear(); return;
         case SyncProblem::LowBattery: l1 = "Batterie faible"; l2 = "Branche le chargeur"; return;
-        case SyncProblem::ConfigIncomplete: l1 = "Réglages incomplets"; l2 = "Wi-Fi, URL ou jeton"; return;
+        case SyncProblem::ConfigIncomplete: l1 = "Réglages incomplets"; l2 = "Wi-Fi ou clé OpenAI"; return;
         case SyncProblem::NoWifiSaved: l1 = "Aucun Wi-Fi enregistré"; l2 = "Menu > Réglages"; return;
         case SyncProblem::WifiNotFound: l1 = "Réseau Wi-Fi introuvable"; l2 = "Nom exact dans Réglages"; return;
         case SyncProblem::WifiJoinFailed: l1 = "Connexion Wi-Fi échouée"; l2 = "Mot de passe Wi-Fi ?"; return;
         case SyncProblem::ServerUnreachable: l1 = "Serveur injoignable"; l2 = detail.empty() ? "Vérifie l'URL" : fit(detail, 24); return;
-        case SyncProblem::AuthFailed: l1 = "Jeton refusé"; l2 = "Vérifie-le dans Réglages"; return;
+        case SyncProblem::AuthFailed: l1 = detail == "openai" ? "Clé OpenAI refusée" : "Jeton refusé"; l2 = "Vérifie-le dans Réglages"; return;
         case SyncProblem::ServerError: l1 = "Réponse serveur refusée"; l2 = detail.empty() ? "Réponse inutilisable" : fit(detail, 24); return;
         case SyncProblem::LocalError: l1 = "Fichier audio vide"; l2 = "cette idée est ignorée"; return;
     }
