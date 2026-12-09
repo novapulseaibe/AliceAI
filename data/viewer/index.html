@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>AliceAI - mes idées</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav" aria-label="Pages">
+      <span class="brand"><img class="avatar" src="/alice.webp" alt="" width="36" height="36"><span class="brand-name">alice</span></span>
+      <div class="tabs">
+        <a class="tab" id="nav-ideas" href="#/" aria-current="page">Idées</a>
+        <a class="tab" id="nav-tasks" href="#/taches">Tâches</a>
+        <a class="tab" id="nav-calendar" href="#/calendrier">Calendrier</a>
+        <a class="tab" id="nav-tags" href="#/tags">Tags</a>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <section id="page-ideas">
+      <div class="hero">
+        <div class="hero-title">
+          <p class="eyebrow">Enregistrées sur l'appareil</p>
+          <h1>Idées.</h1>
+          <div class="hero-meta">
+            <p id="count" class="pill" aria-live="polite"></p>
+            <div class="seg" role="group" aria-label="Filtrer les idées">
+              <button type="button" class="tab" data-f="all" aria-pressed="true">Toutes</button>
+              <button type="button" class="tab" data-f="done" aria-pressed="false">Traitées</button>
+              <button type="button" class="tab" data-f="pending" aria-pressed="false">En attente</button>
+            </div>
+          </div>
+        </div>
+        <div class="search">
+          <label for="q" class="sr">Rechercher</label>
+          <input id="q" type="search" autocomplete="off" placeholder="Rechercher un titre, un résumé, un tag">
+        </div>
+      </div>
+      <ul id="list" class="list" aria-busy="true"></ul>
+      <p id="empty" class="empty" hidden></p>
+    </section>
+
+    <section id="page-tasks" hidden>
+      <div class="hero">
+        <div class="hero-title">
+          <p class="eyebrow">Actions tirées de vos idées</p>
+          <h1>Tâches.</h1>
+          <div class="hero-meta">
+            <p id="task-count" class="pill" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+      <ul id="tasks" class="tasks"></ul>
+      <p id="tasks-empty" class="empty" hidden>Aucune tâche pour le moment. Dis « il faut que je… » dans une idée et l'action apparaîtra ici. Seules les nouvelles idées sont analysées.</p>
+    </section>
+
+    <section id="page-calendar" hidden>
+      <div class="hero">
+        <div class="hero-title">
+          <p class="eyebrow">Rendez-vous et tâches datées</p>
+          <h1>Calendrier.</h1>
+        </div>
+        <div class="cal-bar">
+          <button type="button" class="act" id="cal-prev" aria-label="Mois précédent">&lsaquo;</button>
+          <p id="cal-label" class="pill month"></p>
+          <button type="button" class="act" id="cal-next" aria-label="Mois suivant">&rsaquo;</button>
+          <button type="button" class="act" id="cal-today">Aujourd'hui</button>
+        </div>
+      </div>
+      <div id="cal-grid" class="cal"></div>
+      <div class="agenda-head">
+        <h2 id="agenda-title">Agenda</h2>
+        <button type="button" class="act" id="agenda-all" hidden>Tout le mois</button>
+      </div>
+      <ul id="agenda" class="tasks"></ul>
+      <p id="agenda-empty" class="empty" hidden></p>
+    </section>
+
+    <section id="page-tags" hidden>
+      <div class="hero">
+        <div class="hero-title">
+          <p class="eyebrow">Proposés sur l'appareil après chaque enregistrement</p>
+          <h1>Tags.</h1>
+          <div class="hero-meta">
+            <p id="tag-count" class="pill" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+      <form id="tag-form" class="tag-form">
+        <label for="tag-input" class="sr">Nouveau tag</label>
+        <input id="tag-input" type="text" maxlength="20" autocomplete="off" placeholder="Nouveau tag">
+        <button type="submit" class="act primary" id="tag-add">Ajouter</button>
+      </form>
+      <ul id="tag-list" class="taglist"></ul>
+      <p id="tag-empty" class="empty" hidden>Aucun tag. Ajoutes-en un : après chaque enregistrement, l'appareil te proposera cette liste (bouton latéral pour descendre, écran pour cocher, « Valider » en dernier).</p>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,223 @@
+{
+  "name": "AliceAI - transcription et structuration",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "aliceai",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "aliceai"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/audio/transcriptions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "audio"
+            },
+            {
+              "name": "model",
+              "value": "whisper-1"
+            },
+            {
+              "name": "language",
+              "value": "fr"
+            },
+            {
+              "name": "response_format",
+              "value": "json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "Transcribe",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ ($json.text || '').trim() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "name": "Texte non vide ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 1100, system: 'Tu structures une note vocale en francais. Reponds uniquement par un objet JSON {\"titre\": string (max 60 caracteres, non vide), \"resume\": string (1 a 2 phrases), \"tags\": string[] (0 a 5 mots-cles courts en minuscules), \"taches\": [{\"texte\": string (action concrete, max 100 caracteres), \"echeance\": string AAAA-MM-JJ ou null}] (0 a 8 taches), \"rdv\": [{\"texte\": string (max 100 caracteres), \"date\": string AAAA-MM-JJ, \"heure\": string HH:MM ou null}] (0 a 8 rendez-vous)}. Une tache est une action que la personne dit devoir faire. Un rendez-vous est un evenement a date fixe (reunion, medecin, anniversaire), distinct des taches. Ne rien inventer : un rendez-vous exige une date dite ou deduite de la date de la note, sinon ne pas le lister. echeance : une date AAAA-MM-JJ uniquement si elle est dite ou se deduit de la date de la note, sinon null. Date de la note : ' + ($('Webhook').first().json.body.recorded_at || 'inconnue') + '. Ne reformule pas les faits, ne rien inventer.', messages: [{ role: 'user', content: $('Transcribe').first().json.text }] }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "name": "Structure avec Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const id = String($('Webhook').first().json.body.id || '');\nif (!/^[0-9a-fTu-]{1,40}$/.test(id)) throw new Error('invalid id');\nconst texte = String($('Transcribe').first().json.text || '').trim();\nlet titre = 'Note vide', resume = '', tags = [], taches = [], rdv = [];\nif (texte) {\n  titre = texte.slice(0, 60);\n  try {\n    const raw = $input.first().json.content[0].text;\n    const j = JSON.parse(raw.match(/\\{[\\s\\S]*\\}/)[0]);\n    titre = String(j.titre || '').trim() || titre;\n    resume = String(j.resume || '');\n    tags = Array.isArray(j.tags) ? j.tags.map(String).slice(0, 5) : [];\n    taches = Array.isArray(j.taches) ? j.taches.map((t) => ({ texte: String((t && t.texte) || '').trim(), echeance: /^\\d{4}-\\d{2}-\\d{2}$/.test(String(t && t.echeance)) ? t.echeance : null })).filter((t) => t.texte).slice(0, 8) : [];\n    rdv = Array.isArray(j.rdv) ? j.rdv.map((r) => ({ texte: String((r && r.texte) || '').trim(), date: String(r && r.date), heure: /^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(r && r.heure)) ? r.heure : null })).filter((r) => r.texte && /^\\d{4}-\\d{2}-\\d{2}$/.test(r.date)).slice(0, 8) : [];\n  } catch (e) { /* keep the fallback title: never fail a note because the summary failed */ }\n}\nreturn [{ json: { id, titre, resume, tags, taches, rdv, texte } }];"
+      },
+      "id": "a1000000-0000-4000-8000-000000000005",
+      "name": "Assembler la reponse",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000006",
+      "name": "Repondre",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Transcribe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribe": {
+      "main": [
+        [
+          {
+            "node": "Texte non vide ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Texte non vide ?": {
+      "main": [
+        [
+          {
+            "node": "Structure avec Claude",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Assembler la reponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structure avec Claude": {
+      "main": [
+        [
+          {
+            "node": "Assembler la reponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assembler la reponse": {
+      "main": [
+        [
+          {
+            "node": "Repondre",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

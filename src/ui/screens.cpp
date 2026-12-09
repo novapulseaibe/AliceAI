@@ -1,0 +1,227 @@
+#include "ui/screens.h"
+#include <algorithm>
+#include <U8g2_for_Adafruit_GFX.h>
+#include "hal/display.h"
+#include "ui/splash.h"
+
+static U8G2_FOR_ADAFRUIT_GFX u8;
+
+// Touch targets (200x200 panel). REC is 120x58, above the 60 px minimum on its short side once the 8 px
+// finger tolerance below is counted.
+static const int REC_X = 40, REC_Y = 132, REC_W = 120, REC_H = 58;
+static const int MENU_X = 156, HEADER_H = 34;
+static const int ITEM_Y0 = 40, ITEM_H = 38;
+
+static const uint8_t* F_BOLD12 = u8g2_font_helvB12_tf;
+static const uint8_t* F_BOLD14 = u8g2_font_helvB14_tf;
+static const uint8_t* F_REG10 = u8g2_font_helvR10_tf;
+
+void screensInit() {
+    u8.begin(epd);
+    u8.setFontMode(1);  // transparent background
+    u8.setForegroundColor(GxEPD_BLACK);
+    u8.setBackgroundColor(GxEPD_WHITE);
+}
+
+// Partial refresh for state changes, a full refresh every 20 pages against ghosting.
+template <class F>
+static void page(F body, bool forceFull = false) {
+    static int count = 0;
+    if (forceFull || count++ % 20 == 0) epd.setFullWindow();
+    else epd.setPartialWindow(0, 0, EPD_W, EPD_H);
+    epd.firstPage();
+    do {
+        epd.fillScreen(GxEPD_WHITE);
+        u8.setForegroundColor(GxEPD_BLACK);
+        body();
+    } while (epd.nextPage());
+}
+
+static void text(int x, int y, const std::string& s, const uint8_t* font) {
+    u8.setFont(font);
+    u8.setFontMode(1);   // transparent: setFont() resets it to opaque, whose white glyph boxes erase white text on black (REC)
+    u8.setCursor(x, y);
+    u8.print(s.c_str());
+}
+
+static void textRight(int xRight, int y, const std::string& s, const uint8_t* font) {
+    u8.setFont(font);
+    text(xRight - u8.getUTF8Width(s.c_str()), y, s, font);
+}
+
+static void textCenter(int cx, int y, const std::string& s, const uint8_t* font) {
+    u8.setFont(font);
+    text(cx - u8.getUTF8Width(s.c_str()) / 2, y, s, font);
+}
+
+// Cut at a character boundary (never inside a UTF-8 sequence) so that it fits in maxW pixels.
+static std::string fit(std::string s, int maxW, const uint8_t* font) {
+    u8.setFont(font);
+    while (!s.empty() && u8.getUTF8Width(s.c_str()) > maxW) {
+        s.pop_back();
+        while (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80) s.pop_back();
+    }
+    return s;
+}
+
+static void menuIcon() {
+    for (int i = 0; i < 3; i++) epd.fillRect(MENU_X + 16, 10 + i * 7, 22, 3, GxEPD_BLACK);
+}
+
+static void batteryIcon(int x, int y, int pct) {
+    epd.drawRect(x, y, 24, 12, GxEPD_BLACK);
+    epd.fillRect(x + 24, y + 3, 2, 6, GxEPD_BLACK);
+    int w = (20 * pct) / 100;
+    if (w > 0) epd.fillRect(x + 2, y + 2, w, 8, GxEPD_BLACK);
+}
+
+static void header(const char* title) {
+    text(6, 24, title, F_BOLD12);
+    epd.drawFastHLine(0, HEADER_H, EPD_W, GxEPD_BLACK);
+}
+
+// Tags as big pills, one per row, centred on the panel. Checked = filled, cursor = extra outer ring.
+// "Valider" is a pill of its own at the bottom (filled while it holds the cursor). More tags than fit:
+// the window follows the cursor.
+void drawTagPicker(const TagPicker& p) {
+    const int PH = 30, PITCH = 38, AREA_Y = 40, AREA_H = 118, MAXW = 186, MINW = 100, VIS = 3;
+    const size_t n = p.rows() - 1;
+    size_t focus = p.onValidateRow() && n ? n - 1 : p.cursor();   // on Valider: the last pills stay in view
+    size_t top = focus < (size_t)VIS ? 0 : focus - (VIS - 1);
+    size_t shown = std::min<size_t>(VIS, n - std::min(n, top));
+    int y0 = AREA_Y + (AREA_H - ((int)shown * PITCH - (PITCH - PH))) / 2;
+
+    page([&] {
+        header("Tags");
+        textRight(194, 24, std::to_string(p.cursor() + 1) + "/" + std::to_string(p.rows()), F_REG10);
+        for (size_t k = 0; k < shown; k++) {
+            size_t i = top + k;
+            std::string label = fit(p.label(i), MAXW - 28, F_BOLD12);
+            u8.setFont(F_BOLD12);
+            int w = std::max(MINW, u8.getUTF8Width(label.c_str()) + 28);
+            int x = (EPD_W - w) / 2, y = y0 + (int)k * PITCH;
+            bool on = i == p.cursor(), chk = p.checked(i);
+            if (chk) epd.fillRoundRect(x, y, w, PH, PH / 2, GxEPD_BLACK);
+            else epd.drawRoundRect(x, y, w, PH, PH / 2, GxEPD_BLACK);
+            if (on) epd.drawRoundRect(x - 4, y - 4, w + 8, PH + 8, PH / 2 + 4, GxEPD_BLACK);
+            u8.setForegroundColor(chk ? GxEPD_WHITE : GxEPD_BLACK);
+            textCenter(100, y + 21, label, F_BOLD12);
+        }
+        const int vw = 110, vx = (EPD_W - vw) / 2, vy = 164, vh = 28;
+        bool on = p.onValidateRow();
+        if (on) epd.fillRoundRect(vx, vy, vw, vh, vh / 2, GxEPD_BLACK);
+        else epd.drawRoundRect(vx, vy, vw, vh, vh / 2, GxEPD_BLACK);
+        u8.setForegroundColor(on ? GxEPD_WHITE : GxEPD_BLACK);
+        textCenter(100, vy + 20, "Valider", F_BOLD12);
+    });
+}
+
+void drawSplash(bool full) {
+    page([&] { epd.drawBitmap(0, 0, SPLASH_BITS, SPLASH_W, SPLASH_H, GxEPD_BLACK); }, full);
+}
+
+void drawHome(const HomeData& d) {
+    page([&] {
+        text(6, 24, "ALICE", F_BOLD12);
+        text(62, 24, d.date, F_REG10);
+        batteryIcon(118, 11, d.battery);
+        menuIcon();
+        epd.drawFastHLine(0, HEADER_H, EPD_W, GxEPD_BLACK);
+
+        text(6, 62, "AUJOURD'HUI", F_BOLD14);
+        text(6, 92, "IDÉES", F_REG10);
+        textRight(194, 92, std::to_string(d.ideas), F_BOLD14);
+        text(6, 114, "EN ATTENTE", F_REG10);
+        textRight(194, 114, std::to_string(d.pending), F_BOLD14);
+
+        epd.fillRoundRect(REC_X, REC_Y, REC_W, REC_H, 10, GxEPD_BLACK);
+        epd.fillCircle(REC_X + 28, REC_Y + REC_H / 2, 9, GxEPD_WHITE);
+        u8.setForegroundColor(GxEPD_WHITE);
+        text(REC_X + 50, REC_Y + 36, "REC", F_BOLD14);
+    });
+}
+
+void drawMenu() {
+    static const char* items[4] = {"Enregistrer", "Idées", "Connexion (web)", "Réglages"};
+    page([&] {
+        header("Menu");
+        for (int i = 0; i < 4; i++) {
+            int y = ITEM_Y0 + i * ITEM_H;
+            text(14, y + 25, items[i], F_BOLD12);
+            epd.drawFastHLine(8, y + ITEM_H - 2, EPD_W - 16, GxEPD_BLACK);
+        }
+    });
+}
+
+void drawRecording() {
+    page([&] {
+        epd.fillCircle(100, 66, 22, GxEPD_BLACK);
+        textCenter(100, 124, "ENREGISTREMENT", F_BOLD12);
+        textCenter(100, 150, "Touche pour arrêter", F_REG10);
+    });
+}
+
+void drawIdeas(const std::vector<NoteMeta>& notes) {
+    page([&] {
+        header("Idées");
+        if (notes.empty()) {
+            text(10, 80, "Aucune idée pour", F_REG10);
+            text(10, 98, "le moment.", F_REG10);
+            return;
+        }
+        for (size_t i = 0; i < notes.size() && i < 5; i++) {
+            const NoteMeta& n = notes[i];
+            std::string t = n.title.empty() ? "Idée en attente" : n.title;
+            int y = ITEM_Y0 + (int)i * 32;
+            text(10, y + 20, fit(t, n.status == Status::Pending ? 150 : 180, F_REG10), F_REG10);
+            if (n.status == Status::Pending) textRight(194, y + 20, "...", F_BOLD12);
+            epd.drawFastHLine(8, y + 28, EPD_W - 16, GxEPD_BLACK);
+        }
+    });
+}
+
+// Biggest of bold 14 / bold 12 / regular 10 in which `s` fits the panel width.
+static const uint8_t* noticeFont(const char* s) {
+    const uint8_t* fonts[3] = {F_BOLD14, F_BOLD12, F_REG10};
+    for (const uint8_t* f : fonts) { u8.setFont(f); if (u8.getUTF8Width(s) <= EPD_W - 16) return f; }
+    return F_REG10;
+}
+
+void drawNotice(const char* title, const char* line1, const char* line2) {
+    page([&] {
+        header(title);
+        text(8, 80, line1, noticeFont(line1));
+        text(8, 112, line2, noticeFont(line2));
+        text(8, 186, "Touche pour revenir", F_REG10);
+    });
+}
+
+Event hitTest(Screen s, int16_t x, int16_t y) {
+    auto in = [&](int rx, int ry, int rw, int rh) {
+        const int tol = 8;  // fingers are bigger than the targets
+        return x >= rx - tol && x < rx + rw + tol && y >= ry - tol && y < ry + rh + tol;
+    };
+    switch (s) {
+        case Screen::Home:
+            if (in(REC_X, REC_Y, REC_W, REC_H)) return Event::TapRec;
+            if (x >= MENU_X && y < HEADER_H) return Event::TapMenu;
+            break;
+        case Screen::Menu: {
+            if (y < HEADER_H) return Event::Back;
+            int i = (y - ITEM_Y0) / ITEM_H;
+            if (y >= ITEM_Y0 && i >= 0 && i < 4) return (Event)((int)Event::TapItem0 + i);
+            break;
+        }
+        case Screen::Recording:
+            return Event::TapRec;  // the whole panel is the stop button
+        case Screen::Error:
+            return Event::Back;
+        case Screen::Connection:
+            return Event::Back;  // any tap stops the viewer
+        case Screen::Ideas:
+        case Screen::Settings:
+            if (y < HEADER_H + 10) return Event::Back;
+            break;
+    }
+    return Event::None;
+}
