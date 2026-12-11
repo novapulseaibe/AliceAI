@@ -14,6 +14,7 @@ struct HomeData {
 
 void screensInit();
 void drawTagPicker(const TagPicker& p);                            // after a recording: tags to check, then Valider
+void drawIntro();                                                  // "AliceAI" being handwritten, left to right
 void drawSplash(bool full = false);                                // boot / sleep picture, full-screen 200x200 (full = clean full refresh)
 void drawHome(const HomeData& d);
 void drawMenu();

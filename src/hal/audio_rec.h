@@ -13,5 +13,6 @@ bool recStop(NoteMeta& out);                     // finalizes WAV header + <id>.
 bool recActive();
 // Plays a note's WAV on the speaker. Blocks until the end or until `stop` returns true.
 bool recPlay(const std::string& id, bool (*stop)());
+bool recChime();   // the 2 s start-up sound (blocks while it plays)
 const char* recLastError();                      // short reason of the last failed recStart(), for the screen
 int recRepairOrphans();                          // fix WAVs left unfinished by a power cut; returns count
