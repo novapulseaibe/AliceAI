@@ -269,8 +269,9 @@ void setup() {
     digitalWrite(PIN_VBAT_PWR, HIGH);  // stay powered when running from the battery
     displayInit();
     screensInit();
-    drawSplash();
-    delay(1500);   // the next screen is a partial refresh: without this the picture would blink past
+    drawIntro();
+    drawSplash(true);
+    recChime();    // 2 s, which is also how long the picture stays up
     touchInit();
     syncSetAbortCheck(touchAbort);
     Config cfg = configLoad();

@@ -3,6 +3,7 @@
 #include <U8g2_for_Adafruit_GFX.h>
 #include "core/wrap.h"
 #include "hal/display.h"
+#include "ui/intro.h"
 #include "ui/splash.h"
 
 static U8G2_FOR_ADAFRUIT_GFX u8;
@@ -117,6 +118,22 @@ void drawTagPicker(const TagPicker& p) {
         u8.setForegroundColor(on ? GxEPD_WHITE : GxEPD_BLACK);
         textCenter(100, vy + 20, "Valider", F_BOLD);
     });
+}
+
+// Each step is a partial refresh of the text band only (~0.3 s), uncovering a bit more of the word.
+void drawIntro() {
+    const int STEPS = 10, x = (EPD_W - INTRO_W) / 2, y = (EPD_H - INTRO_H) / 2;
+    page([] {}, true);   // start from a clean white panel
+    for (int s = 1; s <= STEPS; s++) {
+        int w = INTRO_W * s / STEPS;
+        epd.setPartialWindow(0, y, EPD_W, INTRO_H);
+        epd.firstPage();
+        do {
+            epd.fillScreen(GxEPD_WHITE);
+            epd.drawBitmap(x, y, INTRO_BITS, INTRO_W, INTRO_H, GxEPD_BLACK);
+            epd.fillRect(x + w, y, INTRO_W - w, INTRO_H, GxEPD_WHITE);
+        } while (epd.nextPage());
+    }
 }
 
 void drawSplash(bool full) {

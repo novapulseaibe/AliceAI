@@ -16,6 +16,7 @@ extern "C" {
 #include "third_party/codec_board/codec_init.h"
 #include "third_party/esp_codec_dev/include/esp_codec_dev.h"
 }
+#include "core/chime.h"
 #include "core/ids.h"
 #include "core/pcm.h"
 #include "core/wav.h"
@@ -191,28 +192,50 @@ bool recStop(NoteMeta& out) {
     return ok;
 }
 
-bool recPlay(const std::string& id, bool (*stop)()) {
-    if (capturing) return fail("micro en cours");
-    errBuf[0] = 0;
-    if (!sdMount()) return fail("SD montage");
+// 16 kHz, 16-bit, both channels: the format of everything we play.
+static bool openSpeaker() {
     if (!initOnce()) return false;
     if (!playback) return fail("haut-parleur absent");
-    FILE* f = fopen(noteFile(id, "wav").c_str(), "rb");
-    if (!f) return fail("audio introuvable");
     esp_codec_dev_sample_info_t fs = {};
     fs.sample_rate = 16000;
     fs.channel = 2;
     fs.bits_per_sample = 16;
-    int rc = fseek(f, 44, SEEK_SET) == 0 ? esp_codec_dev_open(playback, &fs) : -1;
-    if (rc != ESP_CODEC_DEV_OK) { fclose(f); return fail("codec open", rc); }
+    int rc = esp_codec_dev_open(playback, &fs);
+    if (rc != ESP_CODEC_DEV_OK) return fail("codec open", rc);
     esp_codec_dev_set_out_vol(playback, kSpeakerVolume);
-    static int16_t mono[kFrames], stereo[kFrames * 2];
+    return true;
+}
+
+static bool speak(const int16_t* mono, size_t n) {   // n <= kFrames
+    static int16_t stereo[kFrames * 2];
+    for (size_t i = 0; i < n; i++) stereo[2 * i] = stereo[2 * i + 1] = mono[i];
+    return esp_codec_dev_write(playback, stereo, n * 2 * sizeof mono[0]) == ESP_CODEC_DEV_OK;
+}
+
+bool recChime() {
+    if (capturing || !openSpeaker()) return false;
+    static int16_t mono[kFrames];
+    bool ok = true;
+    // a few blocks of silence past the end, so closing the codec does not cut the tail
+    for (size_t at = 0; ok && at < kChimeSamples + 4 * kFrames; at += kFrames) {
+        for (size_t i = 0; i < kFrames; i++) mono[i] = chimeSample(at + i);
+        ok = speak(mono, kFrames);
+    }
+    esp_codec_dev_close(playback);
+    return ok;
+}
+
+bool recPlay(const std::string& id, bool (*stop)()) {
+    if (capturing) return fail("micro en cours");
+    errBuf[0] = 0;
+    if (!sdMount()) return fail("SD montage");
+    FILE* f = fopen(noteFile(id, "wav").c_str(), "rb");
+    if (!f) return fail("audio introuvable");
+    if (fseek(f, 44, SEEK_SET) != 0 || !openSpeaker()) { fclose(f); return false; }
+    static int16_t mono[kFrames];
     size_t n;
     bool ok = true;
-    while (ok && !stop() && (n = fread(mono, sizeof mono[0], kFrames, f)) > 0) {
-        for (size_t i = 0; i < n; i++) stereo[2 * i] = stereo[2 * i + 1] = mono[i];
-        ok = esp_codec_dev_write(playback, stereo, n * 2 * sizeof mono[0]) == ESP_CODEC_DEV_OK;
-    }
+    while (ok && !stop() && (n = fread(mono, sizeof mono[0], kFrames, f)) > 0) ok = speak(mono, n);
     esp_codec_dev_close(playback);
     fclose(f);
     return ok ? true : fail("lecture");
