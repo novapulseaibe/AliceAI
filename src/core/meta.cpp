@@ -5,7 +5,7 @@
 #include "core/tags.h"
 
 static const size_t kMaxMetaBytes = 8 * 1024;
-static const size_t kMaxTasks = 8, kMaxTaskText = 100;
+static const size_t kMaxTasks = 8, kMaxTaskText = 100, kMaxGid = 80;
 static const size_t kMaxResponseBytes = 64 * 1024;  // ~10 min of speech is ~10 KB of text
 
 static void fillCommon(JsonObject o, const NoteMeta& m) {
@@ -30,11 +30,12 @@ static void fillCommon(JsonObject o, const NoteMeta& m) {
         eo["text"] = e.text;
         eo["date"] = e.date;
         eo["time"] = e.time;
+        eo["gid"] = e.gid;
     }
 }
 
 // "YYYY-MM-DD" shape only (the server model is asked for it, but its output is untrusted).
-static bool isIsoDate(const std::string& s) {
+bool isIsoDate(const std::string& s) {
     if (s.size() != 10) return false;
     for (size_t i = 0; i < 10; i++) {
         if (i == 4 || i == 7) { if (s[i] != '-') return false; }
@@ -43,7 +44,7 @@ static bool isIsoDate(const std::string& s) {
     return true;
 }
 
-static bool isHhMm(const std::string& s) {
+bool isHhMm(const std::string& s) {
     if (s.size() != 5 || s[2] != ':') return false;
     for (size_t i : {0, 1, 3, 4}) if (s[i] < '0' || s[i] > '9') return false;
     return (s[0] - '0') * 10 + (s[1] - '0') < 24 && (s[3] - '0') * 10 + (s[4] - '0') < 60;
@@ -91,14 +92,15 @@ bool metaFromJson(const std::string& json, NoteMeta& out) {
     for (JsonVariant e : doc["events"].as<JsonArray>()) {
         if (m.events.size() >= kMaxTasks) break;
         std::string date = e["date"] | "", time = e["time"] | "";
-        if (isIsoDate(date)) m.events.push_back({e["text"] | "", date, isHhMm(time) ? time : ""});
+        std::string gid = e["gid"] | "";
+        if (isIsoDate(date)) m.events.push_back({e["text"] | "", date, isHhMm(time) ? time : "", gid.size() <= kMaxGid ? gid : ""});
     }
     out = m;
     return true;
 }
 
 // Cut at `max` bytes without splitting a UTF-8 character.
-static std::string clampUtf8(std::string s, size_t max) {
+std::string clampUtf8(std::string s, size_t max) {
     if (s.size() <= max) return s;
     size_t cut = max;
     while (cut > 0 && ((unsigned char)s[cut] & 0xC0) == 0x80) cut--;
@@ -139,7 +141,7 @@ bool applyServerResponse(NoteMeta& m, const std::string& json, std::string& mark
         if (next.events.size() >= kMaxTasks) break;
         std::string text = clampUtf8(e["texte"] | "", kMaxTaskText), date = e["date"] | "", time = e["heure"] | "";
         if (text.empty() || !isIsoDate(date)) continue;
-        next.events.push_back({text, date, isHhMm(time) ? time : ""});
+        next.events.push_back({text, date, isHhMm(time) ? time : "", ""});
     }
     next.status = Status::Done;
 

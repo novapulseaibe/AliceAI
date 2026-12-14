@@ -4,9 +4,13 @@
 #include <NetworkClientSecure.h>
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <sys/stat.h>
+#include "core/agenda.h"
 #include "core/http_util.h"
 #include "core/openai.h"
+#include "hal/agenda_store.h"
+#include "hal/clock.h"
 #include "hal/config.h"
 #include "hal/fsutil.h"
 #include "hal/notes_store.h"
@@ -174,4 +178,31 @@ int syncAllPending(SyncKind* firstFailure) {
         if (syncStopsQueue(k)) break;
     }
     return done;
+}
+
+SyncKind agendaSyncNow() {
+    lastHttpStatus = 0;
+    Config cfg = configLoad();
+    Url u;
+    time_t now = clockNow();
+    if (!parseUrl(cfg.url, u) || cfg.token.empty() || now < 1700000000) return SyncKind::LocalError;
+    u.path = "/agenda/sync";
+    const char* envTz = getenv("TZ");   // set at boot from the Settings (or the firmware default)
+    AgendaWindow w = agendaWindow(now, !cfg.tz.empty() ? cfg.tz.c_str() : envTz && *envTz ? envTz : "UTC");
+
+    std::vector<NoteMeta> notes = notesScan();
+    std::string reply;
+    int status = post(u, cfg.token, "application/json", buildAgendaRequest(notes, w), "", 0, "", reply);
+    lastHttpStatus = status > 0 ? status : 0;
+    if (status < 0) return SyncKind::Aborted;
+    if (status == 0) return SyncKind::NetworkError;
+    if (status == 401 || status == 403) return SyncKind::AuthFailed;
+    if (status != 200) return SyncKind::ServerError;   // 501: Google not configured on the server, 404: server without /agenda/sync
+
+    AgendaResult r;
+    if (!applyAgendaResponse(notes, reply, r)) return SyncKind::ServerError;
+    // notes first: a crash before the store only costs one more sync (an existing Google event is adopted by its key, never duplicated)
+    for (const auto& n : notes)
+        if (std::find(r.changedNotes.begin(), r.changedNotes.end(), n.id) != r.changedNotes.end() && !noteWriteMeta(n)) return SyncKind::LocalError;
+    return agendaSave(agendaStoreToJson(w, now, r.inbound)) ? SyncKind::Ok : SyncKind::LocalError;
 }

@@ -105,6 +105,7 @@ static SyncProblem syncNow(std::string& detail) {
             SyncKind first = SyncKind::Ok;
             syncAllPending(&first);
             problem = problemFromSync(first);
+            if (problem == SyncProblem::None) agendaSyncNow();   // same Wi-Fi session; best effort, an agenda failure is never shown
             Url u;
             Config cfg = configLoad();
             bool direct = !cfg.openaiKey.empty();

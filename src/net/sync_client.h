@@ -15,3 +15,8 @@ int syncAllPending(SyncKind* firstFailure = nullptr);
 
 // HTTP status of the last request made by syncOne() (0 when none was received).
 int syncLastHttpStatus();
+
+// Two-way Google Calendar sync of one rolling month (see core/agenda.h): POSTs the appointments to <server of the Settings>/agenda/sync,
+// links / updates / removes the appointments of the notes (meta rewritten) and stores the Google-only events in /sdcard/agenda.json.
+// Needs Wi-Fi, the server URL + token (not available in OpenAI-only mode) and a valid clock. LocalError = not possible from here.
+SyncKind agendaSyncNow();

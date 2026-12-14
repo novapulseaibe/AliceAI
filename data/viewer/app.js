@@ -9,6 +9,7 @@ const taskList = document.getElementById('tasks');
 const taskEmpty = document.getElementById('tasks-empty');
 const taskCount = document.getElementById('task-count');
 let notes = [];
+let gcal = [];   // Google-only events of the synced month (/api/agenda), shown next to the appointments of the notes
 let filter = 'all';
 
 const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -130,8 +131,8 @@ function eventRow({ n, e }, i) {
     el('div', {}, el('p', { class: 'task-text', text: e.text }),
       el('div', { class: 'task-meta' },
         el('span', { class: 'when', text: e.time || 'Toute la journée' }),
-        el('span', { text: n.title || 'Idée sans titre' }))),
-    el('span', { class: 'chip', text: 'Rendez-vous' }));
+        el('span', { text: n ? n.title || 'Idée sans titre' : 'Google Agenda' }))),
+    el('span', { class: 'chip', text: n ? 'Rendez-vous' : 'Google' }));
   li.style.setProperty('--i', Math.min(i, 8));
   return li;
 }
@@ -156,6 +157,7 @@ function renderCalendar() {
   // events first within a day (by time), then tasks: that is the order of the agenda
   const items = [];
   for (const n of notes) for (const e of n.events || []) if (e.date.startsWith(prefix)) items.push({ kind: 'event', n, e, day: e.date, at: e.time || '00:00' });
+  for (const e of gcal) if (e.date.startsWith(prefix)) items.push({ kind: 'event', n: null, e, day: e.date, at: e.time || '00:00' });
   items.sort((a, b) => a.at.localeCompare(b.at));
   for (const x of allTasks()) if (x.t.due.startsWith(prefix)) items.push({ kind: 'task', ...x, day: x.t.due });
   const byDay = {};
@@ -196,6 +198,42 @@ $('cal-prev').onclick = () => shiftMonth(-1);
 $('cal-next').onclick = () => shiftMonth(1);
 $('cal-today').onclick = () => { cal.y = now.getFullYear(); cal.m = now.getMonth(); cal.sel = ''; renderCalendar(); };
 $('agenda-all').onclick = () => { cal.sel = ''; renderCalendar(); };
+
+// Google Calendar sync: one rolling month, title and time only. The device does the work through the server.
+function showAgenda(a) {
+  gcal = (a.items || []).filter((x) => x.date && x.text);
+  $('cal-status').textContent = a.synced
+    ? 'Google Agenda synchronisé ' + fmt.format(new Date(a.synced * 1000)) + ' (du ' + fmtDay.format(new Date(a.from + 'T12:00')) + ' au ' + fmtDay.format(new Date(a.to + 'T12:00')) + ').'
+    : 'Pas encore synchronisé avec Google Agenda.';
+  renderCalendar();
+}
+
+async function loadAgenda() {
+  try {
+    const r = await fetch('/api/agenda');
+    if (r.ok) showAgenda(await r.json());
+  } catch (e) { /* the calendar still works from the notes alone */ }
+}
+
+$('cal-sync').onclick = async () => {
+  const b = $('cal-sync');
+  b.disabled = true;
+  b.textContent = 'Synchronisation…';
+  try {
+    const r = await fetch('/api/agenda/sync', { method: 'PUT' });
+    if (!r.ok) throw new Error(await r.text());
+    const a = await r.json();
+    const n = await fetch('/api/notes');   // linked, moved or deleted appointments changed the notes
+    if (n.ok) notes = await n.json();
+    errorBox.hidden = true;
+    render();
+    showAgenda(a);
+  } catch (e) {
+    showError(e.message && e.message.length < 200 ? e.message : 'Synchronisation Google impossible.');
+  }
+  b.disabled = false;
+  b.textContent = 'Synchroniser Google';
+};
 
 // ---- tags: the list the device offers after each recording (stored on the device, sanitized there)
 const MAX_TAGS = 10;
@@ -298,5 +336,6 @@ tabs.forEach((t) => t.addEventListener('click', () => {
 window.addEventListener('hashchange', route);
 route();
 loadTags();
+loadAgenda();
 q.addEventListener('input', () => { list.classList.remove('enter'); render(); });
 load();

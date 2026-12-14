@@ -8,11 +8,13 @@
 #include <sys/stat.h>
 #include "core/ids.h"
 #include "core/meta.h"
+#include "hal/agenda_store.h"
 #include "hal/config.h"
 #include "hal/fsutil.h"
 #include "core/tags.h"
 #include "hal/notes_store.h"
 #include "hal/tags_store.h"
+#include "net/sync_client.h"
 
 extern const char indexHtml[] asm("_binary_data_viewer_index_html_start");
 extern const char indexHtmlEnd[] asm("_binary_data_viewer_index_html_end");
@@ -108,6 +110,25 @@ static void dispatch() {
     if (m == HTTP_GET && uri == "/api/notes") {
         std::string j = buildIndexJson(notesScan());
         web->send(200, "application/json; charset=utf-8", j.c_str());
+        return;
+    }
+    if (m == HTTP_GET && uri == "/api/agenda") {   // Google-only events of the synced month
+        web->send(200, "application/json; charset=utf-8", agendaLoad().c_str());
+        return;
+    }
+    if (m == HTTP_PUT && uri == "/api/agenda/sync") {   // PUT like the other writes: no cross-site form can send it
+        SyncKind k = agendaSyncNow();   // blocks the viewer for the few seconds the server needs
+        if (k != SyncKind::Ok) {
+            String why = k == SyncKind::LocalError ? "Sync Google impossible : serveur, jeton ou horloge manquant (Réglages)."
+                : k == SyncKind::AuthFailed ? "Jeton refusé par le serveur."
+                : k == SyncKind::NetworkError ? "Serveur injoignable."
+                : k == SyncKind::Aborted ? "Interrompu."
+                : syncLastHttpStatus() == 501 ? "Google n'est pas configuré sur le serveur."
+                : "Le serveur a refusé la synchronisation (code " + String(syncLastHttpStatus()) + ").";
+            web->send(502, "text/plain; charset=utf-8", why);
+            return;
+        }
+        web->send(200, "application/json; charset=utf-8", agendaLoad().c_str());
         return;
     }
     if (uri == "/api/tags") {

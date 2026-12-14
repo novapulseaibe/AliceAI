@@ -13,8 +13,9 @@ struct Task {
 };
 
 // An appointment extracted from the recording. `date` is "YYYY-MM-DD" (always set), `time` is "HH:MM" or empty (all day).
+// `gid` is the Google Calendar event id once the agenda sync has linked it (empty before).
 struct Appointment {
-    std::string text, date, time;
+    std::string text, date, time, gid;
 };
 
 struct NoteMeta {
@@ -28,6 +29,11 @@ struct NoteMeta {
     std::vector<Task> tasks;
     std::vector<Appointment> events;   // not "Event": that name is the UI input enum in core/ui_state.h
 };
+
+// Shape checks and cut for text that comes from outside (server, Google): "YYYY-MM-DD", "HH:MM", and a UTF-8-safe clamp.
+bool isIsoDate(const std::string& s);
+bool isHhMm(const std::string& s);
+std::string clampUtf8(std::string s, size_t max);
 
 // Ticks / unticks one task. False when `index` is out of range.
 bool setTaskDone(NoteMeta& m, size_t index, bool done);
