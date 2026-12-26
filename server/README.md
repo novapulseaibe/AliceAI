@@ -75,7 +75,7 @@ Obtenir les identifiants Google (une fois) :
 3. Sur [developers.google.com/oauthplayground](https://developers.google.com/oauthplayground) : roue dentée → **Use your own OAuth credentials**, coller l'ID et le secret ; autoriser le scope `https://www.googleapis.com/auth/calendar.events` ; **Exchange authorization code for tokens** ; copier le **Refresh token**.
 4. Easypanel : ajouter les trois variables dans l'onglet Environment, redéployer (`easypanel.Dockerfile` régénéré).
 
-Test sans Google : `python3 test_agenda_sync.py` (faux Google local). Côté appareil : `pio test -e native -f test_agenda`. **Pas encore essayé avec le vrai Google ni avec l'appareil.**
+Test sans Google : `python3 test_agenda_sync.py` (faux Google local). Côté appareil : `pio test -e native -f test_agenda`. Vérifié avec le vrai Google Agenda et l’appareil le 2026-12-26. Easypanel ne suit pas le dépôt : après chaque changement du service, recoller `easypanel.Dockerfile` et redéployer.
 
 ## Mock local
 
