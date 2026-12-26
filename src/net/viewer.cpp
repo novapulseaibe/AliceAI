@@ -8,11 +8,13 @@
 #include <sys/stat.h>
 #include "core/ids.h"
 #include "core/meta.h"
+#include "hal/agenda_store.h"
 #include "hal/config.h"
 #include "hal/fsutil.h"
 #include "core/tags.h"
 #include "hal/notes_store.h"
 #include "hal/tags_store.h"
+#include "net/sync_client.h"
 
 extern const char indexHtml[] asm("_binary_data_viewer_index_html_start");
 extern const char indexHtmlEnd[] asm("_binary_data_viewer_index_html_end");
@@ -110,6 +112,25 @@ static void dispatch() {
         web->send(200, "application/json; charset=utf-8", j.c_str());
         return;
     }
+    if (m == HTTP_GET && uri == "/api/agenda") {   // Google-only events of the synced month
+        web->send(200, "application/json; charset=utf-8", agendaLoad().c_str());
+        return;
+    }
+    if (m == HTTP_PUT && uri == "/api/agenda/sync") {   // PUT like the other writes: no cross-site form can send it
+        SyncKind k = agendaSyncNow();   // blocks the viewer for the few seconds the server needs
+        if (k != SyncKind::Ok) {
+            String why = k == SyncKind::LocalError ? "Sync Google impossible : serveur, jeton ou horloge manquant (Réglages)."
+                : k == SyncKind::AuthFailed ? "Jeton refusé par le serveur."
+                : k == SyncKind::NetworkError ? "Serveur injoignable."
+                : k == SyncKind::Aborted ? "Interrompu."
+                : syncLastHttpStatus() == 501 ? "Google n'est pas configuré sur le serveur."
+                : "Le serveur a refusé la synchronisation (code " + String(syncLastHttpStatus()) + ").";
+            web->send(502, "text/plain; charset=utf-8", why);
+            return;
+        }
+        web->send(200, "application/json; charset=utf-8", agendaLoad().c_str());
+        return;
+    }
     if (uri == "/api/tags") {
         if (m == HTTP_GET) {
             std::string j = tagListToJson(tagsLoad());
@@ -146,6 +167,25 @@ static void dispatch() {
             if (!digits || (act != "done" && act != "open") || !fsReadAll(noteFile(id, "json"), text, 8 * 1024) ||
                 !metaFromJson(text, nm) || nm.id != id || !setTaskDone(nm, (size_t)num.toInt(), act == "done")) {
                 web->send(404, "text/plain", "introuvable");
+                return;
+            }
+            if (!noteWriteMeta(nm)) { web->send(500, "text/plain", "ecriture impossible"); return; }
+            web->send(204);
+            return;
+        }
+        // PUT /api/notes/<id>: corrected title, tags and tasks (PUT for the same cross-site reason)
+        if (m == HTTP_PUT && sub == "") {
+            std::string text, md;
+            NoteMeta nm;
+            if (!fsReadAll(noteFile(id, "json"), text, 8 * 1024) || !metaFromJson(text, nm) || nm.id != id) {
+                web->send(404, "text/plain", "introuvable");
+                return;
+            }
+            NoteMeta before = nm;
+            if (!applyNoteEdit(nm, web->arg("plain").c_str())) { web->send(400, "text/plain", "correction invalide"); return; }
+            std::string mdPath = noteFile(id, "md");
+            if (fsReadAll(mdPath, md, 64 * 1024) && !fsWriteAtomic(mdPath, editedMarkdown(md, before, nm))) {
+                web->send(500, "text/plain", "ecriture impossible");
                 return;
             }
             if (!noteWriteMeta(nm)) { web->send(500, "text/plain", "ecriture impossible"); return; }

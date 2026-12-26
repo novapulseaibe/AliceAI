@@ -1,4 +1,5 @@
 #pragma once
+#include "core/sleep_info.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -17,7 +18,8 @@ void drawTagPicker(const TagPicker& p);                            // after a re
 void drawIntro();                                                  // "AliceAI" being handwritten, left to right
 void drawSplash(bool full = false);                                // boot / sleep picture, full-screen 200x200 (full = clean full refresh)
 void drawHome(const HomeData& d);
-void drawMenu();
+void drawMenu(size_t pending);
+void drawSleepInfo(const SleepInfo& info, const std::string& date, const std::string& today);
 void drawRecording();                                              // drawn once; the panel stays still while recording
 void drawIdeas(const std::vector<NoteMeta>& newestFirst, size_t selected);   // the 4 notes around `selected`
 // One note: title, summary (`summaryPage` wraps around when it is long), and the listen button.

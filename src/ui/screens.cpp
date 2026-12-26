@@ -161,8 +161,9 @@ void drawHome(const HomeData& d) {
     });
 }
 
-void drawMenu() {
-    static const char* items[4] = {"Enregistrer", "Idées", "Connexion (web)", "Réglages"};
+void drawMenu(size_t pending) {
+    std::string send = pending ? "Envoyer (" + std::to_string(pending) + ")" : "Envoyer";
+    const char* items[4] = {send.c_str(), "Idées", "Connexion (web)", "Réglages"};
     page([&] {
         header("Menu");
         for (int i = 0; i < 4; i++) {
@@ -170,14 +171,6 @@ void drawMenu() {
             text(14, y + 25, items[i], F_BOLD);
             epd.drawFastHLine(8, y + ITEM_H - 2, EPD_W - 16, GxEPD_BLACK);
         }
-    });
-}
-
-void drawRecording() {
-    page([&] {
-        epd.fillCircle(100, 66, 22, GxEPD_BLACK);
-        textCenter(100, 124, "ENREGISTREMENT", F_BOLD);
-        textCenter(100, 150, "Touche pour arrêter", F_REG);
     });
 }
 
@@ -189,6 +182,34 @@ static std::string printable(std::string s) {
         while ((at = s.find(w[0])) != std::string::npos) s.replace(at, std::string(w[0]).size(), w[1]);
     }
     return s;
+}
+
+// Kept on the panel while the board sleeps. `date` is the header ("25 DÉC"), `today` "YYYY-MM-DD".
+void drawSleepInfo(const SleepInfo& info, const std::string& date, const std::string& today) {
+    page([&] {
+        header(date.c_str());
+        int y = 56;
+        if (info.hasEvent) {
+            std::string when = info.date == today ? "Aujourd'hui" : info.date.substr(8, 2) + "/" + info.date.substr(5, 2);
+            if (!info.time.empty()) when += "  " + info.time;
+            text(8, y, when, F_BOLD);
+            text(8, y + 22, fit(printable(info.text), EPD_W - 16, F_TEXT), F_TEXT);
+            y += 54;
+        }
+        if (info.openTasks) {
+            text(8, y, "À faire (" + std::to_string(info.openTasks) + ")", F_BOLD);
+            for (size_t i = 0; i < info.tasks.size(); i++)
+                text(8, y + 22 + (int)i * 20, fit("- " + printable(info.tasks[i]), EPD_W - 16, F_REG), F_REG);
+        }
+    });
+}
+
+void drawRecording() {
+    page([&] {
+        epd.fillCircle(100, 66, 22, GxEPD_BLACK);
+        textCenter(100, 124, "ENREGISTREMENT", F_BOLD);
+        textCenter(100, 150, "Touche pour arrêter", F_REG);
+    });
 }
 
 static std::string titleOf(const NoteMeta& n) { return n.title.empty() ? "Idée en attente" : printable(n.title); }

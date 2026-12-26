@@ -6,9 +6,12 @@
 #include "core/battery.h"
 #include "core/fmt_fr.h"
 #include "core/http_util.h"
+#include "core/sleep_info.h"
+#include "core/sync_policy.h"
 #include "core/sync_report.h"
 #include "core/tags.h"
 #include "core/ui_state.h"
+#include "hal/agenda_store.h"
 #include "hal/audio_rec.h"
 #include "hal/button.h"
 #include "hal/clock.h"
@@ -67,11 +70,11 @@ static void show(Screen s) {
     listenButtons(s == Screen::Ideas || s == Screen::Idea);
     switch (s) {
         case Screen::Home: drawHome(homeData()); break;
-        case Screen::Menu: drawMenu(); break;
+        case Screen::Menu: drawMenu(homeData().pending); break;
         case Screen::Ideas: drawIdeas(notes, ideaSel); break;
         case Screen::Idea: drawIdea(notes[ideaSel], ideaSel, notes.size(), summaryPage, false); break;
-        case Screen::Connection: drawNotice("Connexion", "Bientôt disponible.", "(viewer web, tâche 11)"); break;
-        case Screen::Settings: drawNotice("Réglages", "Bientôt disponible.", "(portail, tâche 10)"); break;
+        case Screen::Connection:
+        case Screen::Settings: break;   // drawn by openViewer() and portalRun()
         case Screen::Error: drawNotice("Erreur", "Carte SD absente", "ou pleine."); break;
         case Screen::Recording: drawRecording(); break;
     }
@@ -88,16 +91,18 @@ static bool touchAbort() {
 
 // Wi-Fi is up only for the time of a sync. Skipped when there is nothing to send and the clock is fine.
 // Returns what stopped it (None when all went well or when there was nothing to send); `detail` goes with
-// describeProblem(). A problem is only reported when ideas were waiting: a failed clock-only sync stays silent.
-static SyncProblem syncNow(std::string& detail) {
+// describeProblem(). A problem is only reported when ideas were waiting or the user asked (`asked`): a failed
+// clock-only sync stays silent. `asked` also refreshes the agenda when there is no idea to send.
+static SyncProblem syncNow(std::string& detail, bool asked = false) {
     detail.clear();
     uint16_t pending = 0;
     for (const auto& n : notes) if (n.status == Status::Pending) pending++;
-    if (batteryLow()) return pending ? SyncProblem::LowBattery : SyncProblem::None;   // no Wi-Fi, capture still works
-    if (!configComplete()) return pending ? SyncProblem::ConfigIncomplete : SyncProblem::None;
-    if (pending == 0 && clockNow() != 0) return SyncProblem::None;
+    const bool report = pending || asked;
+    if (batteryLow()) return report ? SyncProblem::LowBattery : SyncProblem::None;   // no Wi-Fi, capture still works
+    if (!configComplete()) return report ? SyncProblem::ConfigIncomplete : SyncProblem::None;
+    if (!report && clockNow() != 0) return SyncProblem::None;
     sawRelease = false;
-    if (pending) drawNotice("Envoi", "Synchronisation...", "");
+    if (report) drawNotice("Envoi", "Synchronisation...", "");
     SyncProblem problem = SyncProblem::None;
     if (wifiConnectKnown(10000)) {
         clockSyncNtp();
@@ -105,6 +110,7 @@ static SyncProblem syncNow(std::string& detail) {
             SyncKind first = SyncKind::Ok;
             syncAllPending(&first);
             problem = problemFromSync(first);
+            if (problem == SyncProblem::None) agendaSyncNow();   // same Wi-Fi session; best effort, an agenda failure is never shown
             Url u;
             Config cfg = configLoad();
             bool direct = !cfg.openaiKey.empty();
@@ -112,8 +118,10 @@ static SyncProblem syncNow(std::string& detail) {
             else if (problem == SyncProblem::ServerUnreachable && parseUrl(cfg.url, u)) detail = serverLabel(u.host, u.port, u.https);
             if (problem == SyncProblem::AuthFailed && direct) detail = "openai";
             if (problem == SyncProblem::ServerError) detail = httpStatusDetail(syncLastHttpStatus());
+        } else if (asked) {
+            agendaSyncNow();
         }
-    } else if (pending) {
+    } else if (report) {
         problem = problemFromWifi(wifiLastResult());
     }
     wifiOff();
@@ -129,9 +137,9 @@ static void showProblem(const char* title, SyncProblem p, const std::string& det
 }
 
 // Sync, then Home, or the reason nothing was sent (the idea is safe on the SD card either way).
-static void syncAndShow() {
+static void syncAndShow(bool asked = false) {
     std::string detail;
-    SyncProblem p = syncNow(detail);
+    SyncProblem p = syncNow(detail, asked);
     if (p == SyncProblem::None) show(Screen::Home); else showProblem("Envoi impossible", p, detail);
 }
 
@@ -218,6 +226,39 @@ static void sleepByButtons() {
     lastActivityMs = millis();
 }
 
+// The next appointment and open tasks, or the Alice picture when there is nothing to show.
+static void drawSleepScreen() {
+    char today[11] = "", hhmm[6] = "";
+    time_t now = clockNow();
+    if (now) {
+        struct tm tm;
+        localtime_r(&now, &tm);
+        strftime(today, sizeof today, "%Y-%m-%d", &tm);
+        strftime(hhmm, sizeof hhmm, "%H:%M", &tm);
+    }
+    SleepInfo info = sleepInfo(notes, agendaItemsFromStore(agendaLoad()), today, hhmm);
+    if (info.empty()) drawSplash(true);
+    else drawSleepInfo(info, homeData().date, today);
+}
+
+// Idle sleep. The board wakes by itself to retry pending ideas (with a growing delay) and to keep the sleep
+// screen current; only a touch or BOOT returns. ponytail: redraws at every timer wake, compare before drawing if it flickers too much.
+static void sleepIdle() {
+    listenButtons(false);
+    int failures = 0;
+    for (;;) {
+        drawSleepScreen();
+        bool pending = homeData().pending > 0;
+        if (sleepUntilWake((pending ? retryDelayMin(failures) : 60) * 60)) return;
+        refreshNotes();
+        if (!homeData().pending) continue;
+        std::string detail;
+        syncNow(detail);
+        if (digitalRead(PIN_TP_INT) == LOW || buttonDown(Button::Boot)) return;   // the user came back during the retry
+        failures = homeData().pending ? failures + 1 : 0;
+    }
+}
+
 // Any new touch or side button stops the playback.
 static bool stopPlayback() {
     bool up = buttonPressed(Button::Boot), down = buttonPressed(Button::Power);
@@ -245,6 +286,7 @@ static void handle(Event ev) {
     }
     if (ev == Event::TapPlay && screen == Screen::Idea) { playIdea(); return; }
     if (ev == Event::TapMore && screen == Screen::Idea) { summaryPage++; show(Screen::Idea); return; }
+    if (screen == Screen::Menu && ev == Event::TapItem0) { syncAndShow(true); return; }
     Screen next = nextScreen(screen, ev);
     if (screen == Screen::Ideas && next == Screen::Idea) {
         size_t i = ideaSel - ideaSel % kIdeasPerPage + ((int)ev - (int)Event::TapItem0);
@@ -327,9 +369,7 @@ void loop() {
         bothSince = 0;
     }
     if (quiet && millis() - lastActivityMs > idleTimeoutMs()) {
-        drawSplash(true);                      // Alice while asleep: the panel keeps the picture with no power
-        listenButtons(false);
-        sleepUntilWake();
+        sleepIdle();                           // the panel keeps its image with no power
         wasDown = true;                        // the touch that woke the board only wakes it: Home is not on screen yet
         show(Screen::Home);
         lastActivityMs = wokeAtMs = millis();
