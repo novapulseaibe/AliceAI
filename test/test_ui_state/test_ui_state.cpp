@@ -15,7 +15,7 @@ void test_rec_tap_starts_and_stops_recording() {
 void test_menu_opens_and_routes_each_item() {
     ASSERT_NEXT(Home, TapMenu, Menu);
     ASSERT_NEXT(Menu, Back, Home);
-    ASSERT_NEXT(Menu, TapItem0, Recording);
+    ASSERT_NEXT(Menu, TapItem0, Home);
     ASSERT_NEXT(Menu, TapItem1, Ideas);
     ASSERT_NEXT(Menu, TapItem2, Connection);
     ASSERT_NEXT(Menu, TapItem3, Settings);

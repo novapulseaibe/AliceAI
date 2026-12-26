@@ -9,7 +9,7 @@ Screen nextScreen(Screen cur, Event ev) {
             break;
         case Screen::Menu:
             if (ev == Event::Back) return Screen::Home;
-            if (ev == Event::TapItem0) return Screen::Recording;
+            if (ev == Event::TapItem0) return Screen::Home;   // "Envoyer": main.cpp syncs on the way
             if (ev == Event::TapItem1) return Screen::Ideas;
             if (ev == Event::TapItem2) return Screen::Connection;
             if (ev == Event::TapItem3) return Screen::Settings;

@@ -289,8 +289,35 @@ void test_tags_chosen_on_the_device_survive_the_server_answer() {
     TEST_ASSERT_TRUE(md.find("#travail #App #idée") != std::string::npos);
 }
 
+void test_edit_rewrites_title_tags_and_tasks_around_the_transcription() {
+    NoteMeta m;
+    m.id = "20261202T143205-ab12";
+    std::string md;
+    TEST_ASSERT_TRUE(applyServerResponse(m, "{\"id\":\"20261202T143205-ab12\",\"titre\":\"Avant\",\"resume\":\"R\","
+        "\"tags\":[\"a\"],\"taches\":[{\"texte\":\"Vieille\"}],\"texte\":\"Ce que j'ai dit\"}", md));
+    NoteMeta before = m;
+    TEST_ASSERT_TRUE(applyNoteEdit(m, "{\"title\":\"Apres\",\"tags\":[\"b\",\"\"],"
+        "\"tasks\":[{\"text\":\"Neuve\",\"due\":\"demain\",\"done\":true},{\"text\":\"\"}]}"));
+    TEST_ASSERT_EQUAL(1, (int)m.tags.size());
+    TEST_ASSERT_EQUAL(1, (int)m.tasks.size());
+    TEST_ASSERT_TRUE(m.tasks[0].done);
+    TEST_ASSERT_EQUAL_STRING("", m.tasks[0].due.c_str());
+    TEST_ASSERT_EQUAL_STRING("# Apres\n\nR\n\nCe que j'ai dit\n\n## Tâches\n- [ ] Neuve\n\n#b\n",
+                             editedMarkdown(md, before, m).c_str());
+}
+
+void test_edit_refuses_pending_notes_and_empty_titles() {
+    NoteMeta m;
+    TEST_ASSERT_FALSE(applyNoteEdit(m, "{\"title\":\"x\",\"tags\":[],\"tasks\":[]}"));
+    m.status = Status::Done;
+    TEST_ASSERT_FALSE(applyNoteEdit(m, "{\"title\":\"  \",\"tags\":[],\"tasks\":[]}"));
+    TEST_ASSERT_FALSE(applyNoteEdit(m, "{\"title\":\"x\"}"));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_edit_rewrites_title_tags_and_tasks_around_the_transcription);
+    RUN_TEST(test_edit_refuses_pending_notes_and_empty_titles);
     RUN_TEST(test_appointments_need_a_valid_date_and_optional_valid_time);
     RUN_TEST(test_response_without_rdv_has_no_events_section);
     RUN_TEST(test_events_survive_json_roundtrip_and_appear_in_index);

@@ -129,3 +129,14 @@ std::string agendaStoreToJson(const AgendaWindow& w, time_t syncedAt, const std:
     serializeJson(doc, out);
     return out;
 }
+
+std::vector<AgendaItem> agendaItemsFromStore(const std::string& json) {
+    std::vector<AgendaItem> out;
+    JsonDocument doc;
+    if (deserializeJson(doc, json) != DeserializationError::Ok) return out;
+    for (JsonVariant v : doc["items"].as<JsonArray>()) {
+        std::string date = v["date"] | "";
+        if (isIsoDate(date)) out.push_back({v["gid"] | "", v["text"] | "", date, v["time"] | ""});
+    }
+    return out;
+}

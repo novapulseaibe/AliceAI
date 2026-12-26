@@ -38,6 +38,14 @@ std::string clampUtf8(std::string s, size_t max);
 // Ticks / unticks one task. False when `index` is out of range.
 bool setTaskDone(NoteMeta& m, size_t index, bool done);
 
+// A correction made in the viewer: {"title","tags":[],"tasks":[{"text","due","done"}]}. Same limits as a server
+// reply. False (nothing changed) for a pending note, bad JSON, a missing field or an empty title.
+bool applyNoteEdit(NoteMeta& m, const std::string& json);
+
+// The note's .md after an edit: title, tasks and tags are rewritten around the transcription. When the old text
+// no longer matches `before` (agenda sync moved an appointment), only the title line changes.
+std::string editedMarkdown(const std::string& md, const NoteMeta& before, const NoteMeta& after);
+
 std::string metaToJson(const NoteMeta& m);
 
 // Rejects: not JSON, input > 8 KB, missing/forged id (see isValidNoteId), unknown status.

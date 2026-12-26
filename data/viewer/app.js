@@ -58,8 +58,14 @@ function card(n, i) {
     const r = await fetch('/api/notes/' + id, { method: 'DELETE' });
     if (r.ok) { notes = notes.filter((x) => x.id !== n.id); render(); } else showError('Suppression impossible.');
   };
+  const edit = el('button', { type: 'button', class: 'act', text: 'Modifier' });
+  edit.onclick = () => {
+    read.textContent = 'Lire la note';
+    holder.replaceChildren(editForm(n, () => holder.replaceChildren()));
+  };
   const actions = el('div', { class: 'actions' },
     n.status === 'done' ? read : null,
+    n.status === 'done' ? edit : null,
     el('a', { class: 'act', href: '/api/notes/' + id + '/audio', download: n.id + '.wav', text: 'Audio' }),
     n.status === 'done' ? el('a', { class: 'act', href: '/api/notes/' + id + '/note', download: n.id + '.md', text: 'Note' }) : null,
     del);
@@ -74,16 +80,83 @@ function card(n, i) {
   return li;
 }
 
+// The full text of a note (transcription included) is not in the list: it is fetched the first time a search needs it,
+// one request at a time (the device serves them one by one).
+const texts = new Map();
+let loadingTexts = false;
+const inMeta = (n, term) => norm([n.title, n.summary, (n.tags || []).join(' ')].join(' ')).includes(term);
+const matches = (n, term) => !term || inMeta(n, term) || (texts.get(n.id) || '').includes(term);
+
+async function loadTexts() {
+  if (loadingTexts) return;
+  loadingTexts = true;
+  for (const n of notes.filter((x) => x.status === 'done' && !texts.has(x.id))) {
+    try {
+      const r = await fetch('/api/notes/' + encodeURIComponent(n.id) + '/note');
+      texts.set(n.id, r.ok ? norm(await r.text()) : '');
+    } catch (e) { break; }   // device gone: retried at the next keystroke
+    const term = norm(q.value.trim());   // redraw only when this text adds a result
+    if (term && !inMeta(n, term) && texts.get(n.id).includes(term)) render();
+  }
+  loadingTexts = false;
+  if (q.value.trim() && !list.firstChild) render();
+}
+
+// Correction of a transcribed note: title, tags (comma separated) and tasks. The device applies the same limits
+// as for a server reply.
+function editForm(n, close) {
+  const field = (label, input) => el('label', { class: 'field' }, el('span', { text: label }), input);
+  const input = (props, value) => { const i = el('input', props); i.value = value; return i; };
+  const title = input({ type: 'text', maxlength: '120', required: '' }, n.title || '');
+  const tags = input({ type: 'text' }, (n.tags || []).join(', '));
+  const rows = el('ul', { class: 'edit-tasks' });
+  const addRow = (t) => {
+    const text = input({ type: 'text', maxlength: '100', 'aria-label': 'Tâche' }, t.text);
+    const due = input({ type: 'date', 'aria-label': 'Échéance' }, t.due);
+    const remove = el('button', { type: 'button', class: 'act danger', text: 'Retirer' });
+    const li = el('li', {}, text, due, remove);
+    li.task = () => ({ text: text.value.trim(), due: due.value, done: !!t.done });
+    remove.onclick = () => { li.remove(); add.disabled = false; };
+    rows.append(li);
+    add.disabled = rows.children.length >= 8;
+  };
+  const add = el('button', { type: 'button', class: 'act', text: 'Ajouter une tâche' });
+  add.onclick = () => addRow({ text: '', due: '' });
+  (n.tasks || []).forEach(addRow);
+  const cancel = el('button', { type: 'button', class: 'act', text: 'Annuler' });
+  cancel.onclick = close;
+  const form = el('form', { class: 'edit' }, field('Titre', title), field('Tags, séparés par des virgules', tags), rows,
+    el('div', { class: 'actions' }, add, el('button', { type: 'submit', class: 'act primary', text: 'Enregistrer' }), cancel));
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const body = {
+      title: title.value.trim(),
+      tags: tags.value.split(',').map((t) => t.trim()).filter(Boolean),
+      tasks: [...rows.children].map((li) => li.task()).filter((t) => t.text) };
+    try {
+      const r = await fetch('/api/notes/' + encodeURIComponent(n.id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(r.status);
+      const fresh = await fetch('/api/notes');   // what is really stored (clamped)
+      if (!fresh.ok) throw new Error(fresh.status);
+      notes = await fresh.json();
+      texts.delete(n.id);
+      errorBox.hidden = true;
+      render();
+    } catch (e) {
+      showError("Correction impossible. Vérifie le titre et que l'appareil est toujours en mode Connexion.");
+    }
+  };
+  return form;
+}
+
 function render() {
   const term = norm(q.value.trim());
-  const shown = notes.filter((n) =>
-    (filter === 'all' || n.status === filter) &&
-    (!term || norm([n.title, n.summary, (n.tags || []).join(' ')].join(' ')).includes(term)));
+  const shown = notes.filter((n) => (filter === 'all' || n.status === filter) && matches(n, term));
   list.setAttribute('aria-busy', 'false');
   list.replaceChildren(...shown.map(card));
   empty.hidden = shown.length > 0;
   empty.textContent = !notes.length ? "Aucune idée pour le moment. Touche REC sur l'appareil pour en enregistrer une."
-    : 'Aucun résultat pour cette recherche.';
+    : loadingTexts ? 'Recherche dans les transcriptions…' : 'Aucun résultat pour cette recherche.';
   const waiting = notes.filter((n) => n.status === 'pending').length;
   renderTasks();
   count.textContent = notes.length
@@ -337,5 +410,5 @@ window.addEventListener('hashchange', route);
 route();
 loadTags();
 loadAgenda();
-q.addEventListener('input', () => { list.classList.remove('enter'); render(); });
+q.addEventListener('input', () => { list.classList.remove('enter'); if (q.value.trim()) loadTexts(); render(); });
 load();

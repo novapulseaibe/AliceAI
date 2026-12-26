@@ -227,3 +227,13 @@ button.act.danger:hover { color: var(--accent); }
   .nav { padding-left: 8px; gap: 6px; }
   .tab { padding: 9px 10px; }
 }
+
+/* note correction form */
+.edit { display: grid; gap: 12px; margin-top: 12px; }
+.edit .field { display: grid; gap: 4px; font-size: .875rem; }
+.edit input { width: 100%; min-width: 0; font: inherit; font-size: .95rem; padding: 10px 16px; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: var(--pill); box-shadow: none; }
+.edit-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.edit-tasks:empty { display: none; }
+.edit-tasks li { display: flex; flex-wrap: wrap; gap: 8px; }
+.edit-tasks input[type=text] { flex: 1 1 100%; }
+.edit-tasks input[type=date] { flex: 1; width: auto; }

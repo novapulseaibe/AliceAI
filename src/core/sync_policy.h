@@ -13,3 +13,7 @@ enum class SyncKind {
 inline bool syncStopsQueue(SyncKind k) {
     return k == SyncKind::AuthFailed || k == SyncKind::NetworkError || k == SyncKind::Aborted;
 }
+
+// Minutes before the sleeping board tries again to send pending ideas: 30, 60, 120, then every 4 h, so that a
+// board far from any known Wi-Fi does not empty its battery.
+inline int retryDelayMin(int failures) { return failures >= 3 ? 240 : 30 << failures; }

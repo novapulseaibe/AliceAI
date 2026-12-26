@@ -28,12 +28,16 @@ bool batteryLow() {
     return mv >= 2500 && batteryPercent(mv) < 15;   // below 2.5 V there is no battery behind the divider
 }
 
-void sleepUntilWake() {
+bool sleepUntilWake(uint32_t timerSec) {
     gpio_wakeup_enable((gpio_num_t)PIN_TP_INT, GPIO_INTR_LOW_LEVEL);
     gpio_wakeup_enable((gpio_num_t)PIN_BOOT, GPIO_INTR_LOW_LEVEL);
     esp_sleep_enable_gpio_wakeup();
+    esp_sleep_enable_timer_wakeup((uint64_t)timerSec * 1000000ULL);
     Serial.flush();
     esp_light_sleep_start();
+    bool user = esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER;
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);   // must not end the two-button sleep
+    return user;
 }
 
 static void waitReleased() {

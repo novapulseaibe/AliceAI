@@ -31,5 +31,6 @@ struct AgendaResult {
 // gone removes the appointment. Unknown keys and malformed entries are skipped. False when `json` is not a reply.
 bool applyAgendaResponse(std::vector<NoteMeta>& notes, const std::string& json, AgendaResult& out);
 
-// What the viewer reads from /sdcard/agenda.json.
+// What the viewer reads from /sdcard/agenda.json, and the Google events read back from it.
 std::string agendaStoreToJson(const AgendaWindow& w, time_t syncedAt, const std::vector<AgendaItem>& items);
+std::vector<AgendaItem> agendaItemsFromStore(const std::string& json);

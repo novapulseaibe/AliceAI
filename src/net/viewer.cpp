@@ -173,6 +173,25 @@ static void dispatch() {
             web->send(204);
             return;
         }
+        // PUT /api/notes/<id>: corrected title, tags and tasks (PUT for the same cross-site reason)
+        if (m == HTTP_PUT && sub == "") {
+            std::string text, md;
+            NoteMeta nm;
+            if (!fsReadAll(noteFile(id, "json"), text, 8 * 1024) || !metaFromJson(text, nm) || nm.id != id) {
+                web->send(404, "text/plain", "introuvable");
+                return;
+            }
+            NoteMeta before = nm;
+            if (!applyNoteEdit(nm, web->arg("plain").c_str())) { web->send(400, "text/plain", "correction invalide"); return; }
+            std::string mdPath = noteFile(id, "md");
+            if (fsReadAll(mdPath, md, 64 * 1024) && !fsWriteAtomic(mdPath, editedMarkdown(md, before, nm))) {
+                web->send(500, "text/plain", "ecriture impossible");
+                return;
+            }
+            if (!noteWriteMeta(nm)) { web->send(500, "text/plain", "ecriture impossible"); return; }
+            web->send(204);
+            return;
+        }
         if (m == HTTP_DELETE && sub == "") {
             for (const char* ext : {"json", "json.tmp", "wav", "md", "md.tmp"}   /* json first: a half-done delete never leaves a listed note without audio */) remove(noteFile(id, ext).c_str());
             web->send(204);
